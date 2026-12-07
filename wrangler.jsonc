@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cupcall",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "cupcall" }],
+  // 공개돼도 되는 값. 비밀값(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)은 대시보드의 Secret 으로 넣는다.
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://liwvldpmjnczdybsrbmf.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_KV8V2VPAFqXrTTbVYRUX8Q_AJ_47LgQ",
+    "LIVEKIT_URL": "wss://cupcall-ftm76rn1.livekit.cloud"
+  }
+}

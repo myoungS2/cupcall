@@ -1,26 +1,97 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* 종이컵 전화기 팔레트: 흰 바탕 · 연두 컵 · 빨간 실 */
+@theme {
+  --color-paper: #ffffff;
+  --color-mist: #f3f7ec;
+  --color-line: #dfe6d6;
+  --color-ink: #1f2a1c;
+  --color-ink-soft: #66705f;
+  --color-cup: #9ad82b;
+  --color-cup-deep: #4f8a00;
+  --color-leaf: #e4f5c2;
+  --color-thread: #e63b2e;
+  --color-grape: #6c5ce7;
+  --color-sky: #3f8fd6;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-display), var(--font-body), sans-serif;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --shadow-px: 0 6px 20px -6px rgb(31 42 28 / 0.18);
+  --shadow-px-sm: 0 2px 6px -1px rgb(31 42 28 / 0.14);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+}
+
+@layer components {
+  .px-card {
+    @apply rounded-3xl border border-line bg-white shadow-px-sm;
+  }
+  .px-btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-sm font-semibold whitespace-nowrap transition-[transform,box-shadow,background-color] duration-100 select-none;
+  }
+  .px-btn:hover:not(:disabled) {
+    @apply -translate-y-px shadow-px-sm;
+  }
+  .px-btn:active:not(:disabled) {
+    @apply translate-y-0 shadow-none;
+  }
+  .px-btn:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  /* 연두 바탕에는 흰 글자가 안 읽혀서 진한 글자를 쓴다 */
+  .px-btn-primary {
+    @apply border-cup bg-cup text-ink;
+  }
+  .px-btn-thread {
+    @apply border-thread bg-thread text-white;
+  }
+  .px-btn-ghost {
+    @apply border-transparent bg-transparent;
+  }
+  .px-btn-ghost:hover:not(:disabled) {
+    @apply translate-0 bg-mist shadow-none;
+  }
+  .px-input {
+    @apply w-full rounded-2xl border border-line bg-white px-3.5 py-2 text-sm outline-none placeholder:text-ink-soft/60 focus:border-cup-deep focus:ring-3 focus:ring-cup/30;
+  }
+  .px-label {
+    @apply mb-1 block text-xs font-semibold tracking-wide text-ink-soft;
+  }
+  .px-tag {
+    @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-bold;
+  }
+}
+
+/* 키보드 포커스는 분명하게 */
+:focus-visible {
+  outline: 3px solid var(--color-thread);
+  outline-offset: 2px;
+}
+
+/* ───── 영상 회의실 (LiveKit 컴포넌트 색을 컵콜 톤으로) ─────
+   LiveKit CSS 는 레이어 밖에서 로드되므로 [data-lk-theme] 를 붙여 우선순위를 높인다 */
+.cupcall-room[data-lk-theme],
+.cupcall-prejoin[data-lk-theme] {
+  --lk-bg: #1b2418;
+  --lk-bg2: #253021;
+  --lk-bg3: #313d2c;
+  --lk-bg4: #3d4a37;
+  --lk-fg: #f3f7ec;
+  --lk-accent-bg: #9ad82b;
+  --lk-accent-fg: #1f2a1c;
+  --lk-danger: #e63b2e;
+  --lk-border-radius: 1rem;
+  --lk-font-family: var(--font-sans);
+  background: var(--lk-bg);
+}
+.cupcall-room[data-lk-theme] .lk-button,
+.cupcall-prejoin[data-lk-theme] .lk-button {
+  border-radius: 999px;
+}
+.cupcall-room[data-lk-theme] .lk-participant-tile {
+  border-radius: 1.25rem;
 }

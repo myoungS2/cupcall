@@ -1,0 +1,39 @@
+<!-- Supabase > Authentication > Emails > "Magic link or OTP" / "Confirm sign up" 에 붙여 넣는 로그인 메일 -->
+<!-- 제목: [컵콜] 로그인 링크와 코드를 보내드려요 -->
+<div style="margin:0;padding:32px 16px;background:#f3f7ec;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#1f2a1c;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #dfe6d6;border-radius:24px;">
+    <tr>
+      <td style="padding:32px 32px 8px;text-align:center;">
+        <div style="font-size:28px;line-height:1;">🥤<span style="color:#e63b2e;">〰️</span>🥤</div>
+        <div style="margin-top:12px;font-size:22px;font-weight:700;">컵콜</div>
+        <div style="margin-top:4px;font-size:13px;color:#66705f;">멀리 있어도 실 하나로 이어지는 우리 팀 회의</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 32px 8px;text-align:center;font-size:15px;line-height:1.6;">
+        아래 버튼을 누르면 바로 로그인돼요.
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:8px 32px 24px;text-align:center;">
+        <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 32px;background:#9ad82b;color:#1f2a1c;font-size:16px;font-weight:700;text-decoration:none;border-radius:999px;">컵콜에 들어가기</a>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:0 32px 8px;text-align:center;font-size:13px;color:#66705f;">
+        링크가 열리지 않으면 로그인 화면에 이 코드를 입력하세요.
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:4px 32px 28px;text-align:center;">
+        <div style="display:inline-block;padding:12px 24px;background:#e4f5c2;border-radius:16px;font-size:28px;font-weight:700;letter-spacing:8px;font-family:'SFMono-Regular',Menlo,monospace;">{{ .Token }}</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 32px 28px;border-top:1px solid #dfe6d6;text-align:center;font-size:12px;line-height:1.6;color:#66705f;">
+        링크와 코드는 잠시 후 만료되고 한 번만 쓸 수 있어요.<br>
+        직접 요청하지 않았다면 이 메일은 무시하셔도 돼요.
+      </td>
+    </tr>
+  </table>
+</div>

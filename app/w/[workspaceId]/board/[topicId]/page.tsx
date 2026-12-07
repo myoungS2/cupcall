@@ -1,0 +1,103 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { getWorkspaceContext } from '@/lib/workspace'
+import { getMyProfile } from '@/lib/supabase/server'
+import { formatInTz, relativeTime } from '@/lib/time'
+import type { Topic, TopicComment } from '@/lib/types'
+import { RealtimeRefresh } from '@/components/workspace/RealtimeRefresh'
+import { TopicHeader } from './TopicHeader'
+import { CommentForm } from './CommentForm'
+import { CommentActions } from './CommentActions'
+
+export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/board/[topicId]'>) {
+  const { workspaceId, topicId } = await params
+  const { supabase, user, role } = await getWorkspaceContext(workspaceId)
+  if (!/^[0-9a-f-]{36}$/i.test(topicId)) notFound()
+
+  const [{ data: topic }, { data: comments }, { data: links }, { data: cats }, me] = await Promise.all([
+    supabase.from('topics').select('*, author:profiles(nickname)').eq('id', topicId).eq('workspace_id', workspaceId).maybeSingle(),
+    supabase.from('topic_comments').select('*, author:profiles(nickname)').eq('topic_id', topicId).order('created_at'),
+    supabase.from('meeting_topics').select('meeting:meetings(id, title, scheduled_at, status)').eq('topic_id', topicId),
+    supabase.from('topics').select('category').eq('workspace_id', workspaceId).limit(500),
+    getMyProfile(),
+  ])
+  if (!topic) notFound()
+  const t = topic as Topic
+  const list = (comments ?? []) as TopicComment[]
+  const meetings = ((links ?? []) as unknown as { meeting: { id: string; title: string; scheduled_at: string | null; status: string } | null }[])
+    .map((l) => l.meeting)
+    .filter((m) => m !== null)
+  const categories = [...new Set((cats ?? []).map((r) => r.category as string))]
+  const tz = me?.timezone ?? 'Asia/Seoul'
+
+  const questions = list.filter((c) => c.kind === 'question')
+  const openQuestions = questions.filter((q) => !q.resolved)
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <RealtimeRefresh workspaceId={workspaceId} tables={['topics', 'topic_comments']} />
+      <Link href={`/w/${workspaceId}/board`} className="text-sm text-ink-soft hover:text-ink">
+        ← 게시판
+      </Link>
+
+      <TopicHeader
+        topic={t}
+        workspaceId={workspaceId}
+        categories={categories}
+        canEdit={t.author_id === user.id}
+        canDelete={t.author_id === user.id || role === 'owner'}
+      />
+
+      {meetings.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="px-label mb-0">연결된 회의</span>
+          {meetings.map((m) => (
+            <Link key={m.id} href={`/w/${workspaceId}/meetings/${m.id}`} className="px-tag bg-cup/20 hover:bg-cup/40">
+              {m.title}
+              {m.scheduled_at ? ` · ${formatInTz(m.scheduled_at, tz, { weekday: undefined })}` : ''}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      <section className="mt-10">
+        <h2 className="flex items-center gap-2 font-display text-xl">
+          이야기
+          <span className="font-sans text-sm text-ink-soft">
+            댓글 {list.length - questions.length} · 질문 {questions.length}
+            {openQuestions.length > 0 && ` (미해결 ${openQuestions.length})`}
+          </span>
+        </h2>
+
+        <ul className="mt-4 space-y-3">
+          {list.map((c) => (
+            <li
+              key={c.id}
+              className={`rounded-xl border border-line p-4 ${c.kind === 'question' ? (c.resolved ? 'bg-cup/10' : 'bg-leaf/25') : 'bg-white'}`}
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {c.kind === 'question' && (
+                  <span className={`px-tag ${c.resolved ? 'bg-cup text-ink' : 'bg-leaf'}`}>{c.resolved ? '해결된 질문' : '질문'}</span>
+                )}
+                <b className="text-sm">{c.author?.nickname}</b>
+                <span className="text-ink-soft" title={formatInTz(c.created_at, tz)}>
+                  {relativeTime(c.created_at)}
+                </span>
+                <CommentActions
+                  commentId={c.id}
+                  isQuestion={c.kind === 'question'}
+                  resolved={c.resolved}
+                  canResolve={c.author_id === user.id || t.author_id === user.id}
+                  canDelete={c.author_id === user.id || role === 'owner'}
+                />
+              </div>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{c.body}</p>
+            </li>
+          ))}
+        </ul>
+
+        <CommentForm topicId={t.id} />
+      </section>
+    </div>
+  )
+}
