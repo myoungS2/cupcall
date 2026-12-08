@@ -38,6 +38,13 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
     : { data: [] }
   const filesByComment = groupBy((commentFiles ?? []) as unknown as Attachment[], 'comment_id')
   const isOwner = role === 'owner'
+  // 이 안건이 올라간 회의들의 회의록에서, 이 안건에 연결된 결정 사항만 모은다
+  const { data: mins } = meetings.length
+    ? await supabase.from('minutes').select('meeting_id, decisions').in('meeting_id', meetings.map((m) => m.id))
+    : { data: [] }
+  const decisions = ((mins ?? []) as { meeting_id: string; decisions: { topic_id: string | null; text: string }[] }[]).flatMap((r) =>
+    r.decisions.filter((d) => d.topic_id === t.id).map((d) => ({ ...d, meeting: meetings.find((m) => m.id === r.meeting_id) })),
+  )
 
   const questions = list.filter((c) => c.kind === 'question')
   const openQuestions = questions.filter((q) => !q.resolved)
@@ -76,6 +83,24 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
             </Link>
           ))}
         </div>
+      )}
+
+      {decisions.length > 0 && (
+        <section className="mt-6 rounded-2xl border border-cup bg-cup/15 p-4">
+          <h2 className="text-sm font-semibold">✅ 회의에서 결정된 내용</h2>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {decisions.map((d, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2 leading-6">
+                <span>• {d.text}</span>
+                {d.meeting && (
+                  <Link href={`/w/${workspaceId}/meetings/${d.meeting.id}/minutes`} className="text-xs text-ink-soft hover:underline">
+                    {d.meeting.title} 회의록 →
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section className="mt-10">

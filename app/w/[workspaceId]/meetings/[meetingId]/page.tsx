@@ -64,6 +64,11 @@ export default async function MeetingPage({ params }: PageProps<'/w/[workspaceId
           ) : (
             <span className="text-sm text-ink-soft">{m.status === 'ended' ? '끝난 회의예요.' : '취소된 회의예요.'}</span>
           )}
+          {m.status !== 'cancelled' && (
+            <Link href={`/w/${workspaceId}/meetings/${m.id}/minutes`} className={`px-btn ${m.status === 'ended' ? 'px-btn-primary' : ''}`}>
+              📝 회의록{m.record_minutes && m.status !== 'ended' ? ' (기록 켜짐)' : ''}
+            </Link>
+          )}
         </div>
       </div>
 

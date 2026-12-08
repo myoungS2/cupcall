@@ -208,6 +208,21 @@ export async function startMeeting(meetingId: string): Promise<ActionState> {
   return { ok: true }
 }
 
+/** 방장(또는 소유자)이 회의록 기록을 켜고 끈다. 진행 중인 회의에서만 */
+export async function setRecordMinutes(meetingId: string, on: boolean): Promise<ActionState> {
+  await requireUser()
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('meetings')
+    .update({ record_minutes: on })
+    .eq('id', uuid.parse(meetingId))
+    .in('status', ['scheduled', 'live'])
+    .select('id')
+  if (error) return { error: friendlyError(error) }
+  if (!data?.length) return { error: '방장이나 공간 소유자만 기록을 켜고 끌 수 있어요.' }
+  return { ok: true }
+}
+
 export async function endMeeting(meetingId: string): Promise<ActionState> {
   await requireUser()
   const supabase = await createClient()

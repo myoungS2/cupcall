@@ -28,6 +28,7 @@ export type MeetingRoomProps = {
   userId: string
   isOwner: boolean
   meetingFiles: Attachment[]
+  recordMinutes: boolean
 }
 
 type Connection = { token: string; url: string; choices: LocalUserChoices }
@@ -96,6 +97,11 @@ export function MeetingRoom(props: MeetingRoomProps) {
             <button className="px-btn px-btn-primary" onClick={() => setLeft(null)}>
               다시 들어가기
             </button>
+          )}
+          {left === 'ended' && (
+            <Link href={`${backHref}/minutes`} className="px-btn px-btn-primary">
+              📝 회의록 보기
+            </Link>
           )}
           <Link href={backHref} className="px-btn">
             회의 페이지로

@@ -28,8 +28,11 @@
    - **메일 템플릿**: Emails > Templates 의 "Magic link or OTP" 와 "Confirm sign up" 에 `supabase/templates/magic-link.html` 본문(맨 위 주석 두 줄 제외)을 붙여 넣고, 제목은 `[컵콜] 로그인 링크와 코드를 보내드려요`. 메일에 버튼과 6자리 코드(`{{ .Token }}`)가 함께 가서, 링크가 다른 브라우저로 열려도 코드로 로그인할 수 있다.
 5. **영상 회의 (LiveKit Cloud)** — https://cloud.livekit.io 에서 프로젝트를 만들고 Settings > API keys 에서 **Create key**. Secret 은 만들 때 한 번만 보이므로 그때 바로 `.env.local` 의 `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` 에 넣는다.
    - 혼자 여러 명 통화를 시험하려면 개발 모드에서 `/dev/guest?ws=<공간id>&m=<회의id>` 를 다른 브라우저로 열면 "손님"으로 들어간다 (배포 환경에서는 404).
-6. **환경 변수** — `.env.example` 을 `.env.local` 로 복사하고 Project Settings > API 의 URL 과 publishable key 를 채운다.
-7. 실행
+6. **회의록 (3단계)** — `openssl rand -base64 32` 로 만든 값을 `SECRETS_KEY` 로 `.env.local`·`.dev.vars`·Cloudflare Secrets 에 넣는다. 사용자가 등록하는 Anthropic API 키를 이 키로 암호화한다. 키를 바꾸면 이미 등록된 API 키는 풀리지 않으니 다시 등록해야 한다.
+   - DB: `supabase/migrations/0003_minutes.sql` 실행.
+   - 회의 중 방장이 "⏺ 회의록 기록"을 켜면 각자 브라우저(PC 크롬 권장)가 자기 목소리를 받아 적는다. 회의 페이지 > 📝 회의록 에서 API 자동 정리 또는 claude.ai 붙여넣기로 정리한다.
+7. **환경 변수** — `.env.example` 을 `.env.local` 로 복사하고 Project Settings > API 의 URL 과 publishable key 를 채운다.
+8. 실행
    ```bash
    npm install
    npm run dev

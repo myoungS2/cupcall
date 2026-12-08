@@ -15,6 +15,7 @@ import {
   useParticipants,
   useRoomContext,
   useChat,
+  useLocalParticipant,
   useTracks,
 } from '@livekit/components-react'
 import { endMeeting } from '@/app/w/[workspaceId]/actions'
@@ -22,6 +23,8 @@ import { AgendaPanel } from './AgendaPanel'
 import { BackgroundMenu } from './BackgroundMenu'
 import { MeetingFilesPanel } from './MeetingFilesPanel'
 import { ChatPanel } from './ChatPanel'
+import { useMinutesRecorder } from './useMinutesRecorder'
+import { CaptionsOverlay, RecordingPill, RecordToggle } from './MinutesControls'
 import { useMeetingFiles } from './useMeetingFiles'
 import type { MeetingRoomProps } from './MeetingRoom'
 
@@ -29,7 +32,7 @@ const canShareScreen = typeof navigator !== 'undefined' && Boolean(navigator.med
 
 type Panel = 'agenda' | 'files' | 'chat' | null
 
-export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId, isOwner, meetingFiles }: MeetingRoomProps) {
+export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId, isOwner, meetingFiles, recordMinutes }: MeetingRoomProps) {
   const room = useRoomContext()
   const participants = useParticipants()
   const tracks = useTracks(
@@ -47,6 +50,22 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
     if (panel !== 'files') setUnread((n) => n + 1)
   })
   const chat = useChat()
+  const { isMicrophoneEnabled } = useLocalParticipant()
+  const minutes = useMinutesRecorder({ meetingId, initialRecording: recordMinutes, micEnabled: isMicrophoneEnabled })
+  const [showCaptions, setShowCaptions] = useState(true)
+  const [askRecord, setAskRecord] = useState(isHost && !recordMinutes)
+  const nameOf = (id: string) => participants.find((p) => p.identity === id)?.name || '참석자'
+  const recordNotice = !minutes.recording
+    ? null
+    : minutes.fatal
+      ? minutes.fatal
+      : !minutes.supported
+        ? '이 브라우저는 음성인식을 지원하지 않아 내 발화가 기록되지 않아요 (PC 크롬 권장)'
+        : !isMicrophoneEnabled
+          ? '마이크를 켜야 내 말이 기록돼요'
+          : minutes.saveError
+            ? '발화를 저장하지 못했어요. 네트워크를 확인해 주세요.'
+            : null
   // 채팅 탭을 마지막으로 본 시점까지의 메시지 수. 그 뒤에 남이 보낸 것만 안 읽은 것으로 센다
   const [chatSeen, setChatSeen] = useState(0)
   const unreadChat = panel === 'chat' ? 0 : chat.chatMessages.slice(chatSeen).filter((m) => !m.from?.isLocal).length
@@ -73,11 +92,27 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
       <header className="flex items-center gap-3 px-4 py-3 text-sm">
         <span className="size-2 rounded-full bg-thread" aria-hidden />
         <span className="min-w-0 flex-1 truncate font-display text-lg">{title}</span>
+        <RecordingPill recording={minutes.recording} listening={minutes.listening} />
         <span className="opacity-70">{participants.length}명</span>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 px-2">
+        <div className="relative min-w-0 flex-1 px-2">
+          {askRecord && !minutes.recording && (
+            <div
+              className="absolute inset-x-0 top-2 z-[6] mx-auto flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center gap-2 rounded-2xl px-4 py-2 text-sm"
+              style={{ background: '#f7f3e8', color: '#1b2418' }}
+            >
+              <span>📝 이 회의를 회의록으로 기록할까요?</span>
+              <RecordToggle meetingId={meetingId} recording={false} onChange={(on) => { minutes.setRecording(on); setAskRecord(false) }} />
+              <button className="text-xs underline opacity-70" onClick={() => setAskRecord(false)}>
+                나중에
+              </button>
+            </div>
+          )}
+          {showCaptions && minutes.recording && (
+            <CaptionsOverlay captions={minutes.captions} interim={minutes.interim} nameOf={nameOf} myId={userId} notice={recordNotice} />
+          )}
           {screen ? (
             <FocusLayoutContainer className="h-full">
               <CarouselLayout tracks={cams}>
@@ -145,6 +180,12 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
           </TrackToggle>
         )}
         <BackgroundMenu />
+        {isHost && <RecordToggle meetingId={meetingId} recording={minutes.recording} onChange={minutes.setRecording} />}
+        {minutes.recording && (
+          <button className="lk-button" aria-pressed={showCaptions} onClick={() => setShowCaptions((v) => !v)}>
+            자막
+          </button>
+        )}
         <button className="lk-button" aria-pressed={panel === 'agenda'} onClick={() => openPanel('agenda')}>
           안건
         </button>

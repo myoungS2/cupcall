@@ -67,6 +67,7 @@ export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspa
       userId={user.id}
       isOwner={role === 'owner'}
       meetingFiles={(meetingFiles ?? []) as unknown as Attachment[]}
+      recordMinutes={m.record_minutes}
     />
   )
 }
