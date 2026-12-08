@@ -19,11 +19,15 @@ import {
 import { endMeeting } from '@/app/w/[workspaceId]/actions'
 import { AgendaPanel } from './AgendaPanel'
 import { BackgroundMenu } from './BackgroundMenu'
+import { MeetingFilesPanel } from './MeetingFilesPanel'
+import { useMeetingFiles } from './useMeetingFiles'
 import type { MeetingRoomProps } from './MeetingRoom'
 
 const canShareScreen = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
 
-export function RoomView({ workspaceId, meetingId, title, isHost, topics }: MeetingRoomProps) {
+type Panel = 'agenda' | 'files' | null
+
+export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId, isOwner, meetingFiles }: MeetingRoomProps) {
   const room = useRoomContext()
   const participants = useParticipants()
   const tracks = useTracks(
@@ -35,7 +39,15 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics }: Meet
   )
   const screen = tracks.find((t) => isTrackReference(t) && t.publication.source === Track.Source.ScreenShare)
   const cams = tracks.filter((t) => t.source === Track.Source.Camera)
-  const [showAgenda, setShowAgenda] = useState(() => window.matchMedia('(min-width: 768px)').matches)
+  const [panel, setPanel] = useState<Panel>(() => (window.matchMedia('(min-width: 768px)').matches ? 'agenda' : null))
+  const [unread, setUnread] = useState(0)
+  const { files, add, remove } = useMeetingFiles(meetingId, meetingFiles, userId, () => {
+    if (panel !== 'files') setUnread((n) => n + 1)
+  })
+  const openPanel = (p: Panel) => {
+    setPanel((cur) => (cur === p ? null : p))
+    if (p === 'files') setUnread(0)
+  }
   const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -72,7 +84,44 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics }: Meet
           )}
         </div>
 
-        {showAgenda && <AgendaPanel workspaceId={workspaceId} topics={topics} onClose={() => setShowAgenda(false)} />}
+        {panel && (
+          <aside className="absolute inset-x-2 bottom-20 top-14 z-10 flex flex-col overflow-hidden rounded-2xl bg-paper text-ink shadow-xl md:static md:mr-2 md:w-[22rem] md:shrink-0 lg:w-[26rem]">
+            <div className="flex items-center gap-1 border-b border-line px-3 py-2" role="tablist">
+              {(
+                [
+                  ['agenda', `안건 ${topics.length}`],
+                  ['files', `파일 ${files.length}`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={panel === key}
+                  onClick={() => openPanel(key)}
+                  className={`rounded-full px-3 py-1 font-display text-base ${panel === key ? 'bg-ink text-paper' : 'text-ink-soft hover:bg-mist'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button className="ml-auto rounded-full px-2 py-1 text-xs text-ink-soft hover:bg-mist hover:text-ink" onClick={() => setPanel(null)}>
+                닫기
+              </button>
+            </div>
+            {panel === 'agenda' ? (
+              <AgendaPanel workspaceId={workspaceId} topics={topics} userId={userId} isOwner={isOwner} />
+            ) : (
+              <MeetingFilesPanel
+                workspaceId={workspaceId}
+                meetingId={meetingId}
+                files={files}
+                userId={userId}
+                isOwner={isOwner}
+                onAdded={add}
+                onRemoved={remove}
+              />
+            )}
+          </aside>
+        )}
       </div>
 
       {error && <p className="px-4 text-center text-sm text-thread">{error}</p>}
@@ -85,8 +134,19 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics }: Meet
           </TrackToggle>
         )}
         <BackgroundMenu />
-        <button className="lk-button" aria-pressed={showAgenda} onClick={() => setShowAgenda((v) => !v)}>
+        <button className="lk-button" aria-pressed={panel === 'agenda'} onClick={() => openPanel('agenda')}>
           안건
+        </button>
+        <button className="lk-button relative" aria-pressed={panel === 'files'} onClick={() => openPanel('files')}>
+          파일
+          {unread > 0 && (
+            <span
+              aria-label={`새 파일 ${unread}개`}
+              style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#e63b2e', color: '#fff', fontSize: 11, lineHeight: '18px', fontWeight: 700 }}
+            >
+              {unread}
+            </span>
+          )}
         </button>
         <DisconnectButton>나가기</DisconnectButton>
         {isHost && (

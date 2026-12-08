@@ -15,6 +15,7 @@ import {
 import { startMeeting } from '@/app/w/[workspaceId]/actions'
 import type { AgendaTopic } from './AgendaPanel'
 import { RoomView } from './RoomView'
+import type { Attachment } from '@/lib/attachments'
 
 export type MeetingRoomProps = {
   workspaceId: string
@@ -24,6 +25,9 @@ export type MeetingRoomProps = {
   isHost: boolean
   topics: AgendaTopic[]
   backHref: string
+  userId: string
+  isOwner: boolean
+  meetingFiles: Attachment[]
 }
 
 type Connection = { token: string; url: string; choices: LocalUserChoices }

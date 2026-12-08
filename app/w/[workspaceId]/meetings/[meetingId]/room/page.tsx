@@ -6,22 +6,28 @@ import { isLivekitConfigured } from '@/lib/livekit'
 import type { Meeting } from '@/lib/types'
 import type { AgendaComment, AgendaTopic } from '@/components/call/AgendaPanel'
 import { RoomLoader } from '@/components/call/RoomLoader'
+import { ATTACHMENT_COLUMNS, type Attachment } from '@/lib/attachments'
 
-type AgendaRow = { topic: (Omit<AgendaTopic, 'comments'> & { topic_comments: AgendaComment[] }) | null }
+type AgendaRow = {
+  topic: (Omit<AgendaTopic, 'comments' | 'files'> & { attachments: Attachment[]; topic_comments: (Omit<AgendaComment, 'files'> & { attachments: Attachment[] })[] }) | null
+}
 
 export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspaceId]/meetings/[meetingId]/room'>) {
   const { workspaceId, meetingId } = await params
   const { supabase, user, role } = await getWorkspaceContext(workspaceId)
   if (!/^[0-9a-f-]{36}$/i.test(meetingId)) notFound()
 
-  const [{ data: meeting }, { data: agenda }, me] = await Promise.all([
+  const [{ data: meeting }, { data: agenda }, me, { data: meetingFiles }] = await Promise.all([
     supabase.from('meetings').select('*').eq('id', meetingId).eq('workspace_id', workspaceId).maybeSingle(),
     supabase
       .from('meeting_topics')
-      .select('topic:topics(id, title, body, category, status, topic_comments(id, kind, body, resolved, created_at, author:profiles(nickname)))')
+      .select(
+        `topic:topics(id, title, body, category, status, attachments(${ATTACHMENT_COLUMNS}), topic_comments(id, kind, body, resolved, created_at, author:profiles(nickname), attachments(${ATTACHMENT_COLUMNS})))`,
+      )
       .eq('meeting_id', meetingId)
       .order('position'),
     getMyProfile(),
+    supabase.from('attachments').select(ATTACHMENT_COLUMNS).eq('meeting_id', meetingId).order('created_at'),
   ])
   if (!meeting) notFound()
   const m = meeting as Meeting
@@ -44,7 +50,11 @@ export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspa
   const topics: AgendaTopic[] = ((agenda ?? []) as unknown as AgendaRow[])
     .map((a) => a.topic)
     .filter((t) => t !== null)
-    .map(({ topic_comments, ...t }) => ({ ...t, comments: [...topic_comments].sort((a, b) => a.created_at.localeCompare(b.created_at)) }))
+    .map(({ topic_comments, attachments, ...t }) => ({
+      ...t,
+      files: byDate(attachments),
+      comments: byDate(topic_comments).map(({ attachments: files, ...c }) => ({ ...c, files: byDate(files) })),
+    }))
   return (
     <RoomLoader
       workspaceId={workspaceId}
@@ -54,6 +64,13 @@ export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspa
       isHost={m.host_id === user.id || role === 'owner'}
       topics={topics}
       backHref={back}
+      userId={user.id}
+      isOwner={role === 'owner'}
+      meetingFiles={(meetingFiles ?? []) as unknown as Attachment[]}
     />
   )
+}
+
+function byDate<T extends { created_at: string }>(list: T[]) {
+  return [...list].sort((a, b) => a.created_at.localeCompare(b.created_at))
 }

@@ -92,12 +92,15 @@ export async function addComment(topicId: string, _: ActionState, formData: Form
   // workspace_id 는 DB 트리거가 안건에서 채운다. 컬럼이 not null 이라 자리만 채워 보낸다.
   const { data: topic } = await supabase.from('topics').select('workspace_id').eq('id', uuid.parse(topicId)).single()
   if (!topic) return { error: '안건을 찾을 수 없어요.' }
-  const { error } = await supabase
+  const { data: row, error } = await supabase
     .from('topic_comments')
     .insert({ ...parsed.data, topic_id: topicId, workspace_id: topic.workspace_id, author_id: user.id })
-  if (error) return { error: friendlyError(error) }
+    .select('id')
+    .single()
+  if (error || !row) return { error: friendlyError(error) }
   refresh()
-  return { ok: true }
+  // 첨부 파일을 이 댓글에 붙일 수 있게 id 를 돌려준다
+  return { ok: true, id: row.id as string }
 }
 
 export async function setCommentResolved(commentId: string, resolved: boolean) {

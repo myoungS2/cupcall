@@ -5,6 +5,8 @@ import { MemberTimes } from '@/components/workspace/MemberTimes'
 import { StatusTag } from '@/components/workspace/StatusTag'
 import { MEETING_STATUS_LABEL, type Meeting, type Topic } from '@/lib/types'
 import { MeetingHostTools } from './MeetingHostTools'
+import { ATTACHMENT_COLUMNS, type Attachment } from '@/lib/attachments'
+import { TargetFiles } from '@/components/files/TargetFiles'
 
 type AgendaRow = { position: number; topic: (Pick<Topic, 'id' | 'title' | 'category' | 'status'> & { topic_comments: { kind: string; resolved: boolean }[] }) | null }
 
@@ -13,7 +15,7 @@ export default async function MeetingPage({ params }: PageProps<'/w/[workspaceId
   const { supabase, user, role } = await getWorkspaceContext(workspaceId)
   if (!/^[0-9a-f-]{36}$/i.test(meetingId)) notFound()
 
-  const [{ data: meeting }, { data: agenda }, { data: candidates }, members] = await Promise.all([
+  const [{ data: meeting }, { data: agenda }, { data: candidates }, members, { data: files }] = await Promise.all([
     supabase.from('meetings').select('*, host:profiles(nickname)').eq('id', meetingId).eq('workspace_id', workspaceId).maybeSingle(),
     supabase
       .from('meeting_topics')
@@ -22,6 +24,7 @@ export default async function MeetingPage({ params }: PageProps<'/w/[workspaceId
       .order('position'),
     supabase.from('topics').select('id, title, category, status').eq('workspace_id', workspaceId).order('updated_at', { ascending: false }).limit(100),
     getMembers(workspaceId),
+    supabase.from('attachments').select(ATTACHMENT_COLUMNS).eq('meeting_id', meetingId).order('created_at'),
   ])
   if (!meeting) notFound()
   const m = meeting as Meeting
@@ -89,6 +92,15 @@ export default async function MeetingPage({ params }: PageProps<'/w/[workspaceId
           </ol>
         )}
       </section>
+
+      <TargetFiles
+        workspaceId={workspaceId}
+        target={{ meeting_id: m.id }}
+        items={(files ?? []) as unknown as Attachment[]}
+        userId={user.id}
+        isOwner={role === 'owner'}
+        emptyText="회의 중 주고받은 파일이 여기에 모여요. 미리 올려 둬도 돼요."
+      />
 
       {canManage && m.status !== 'cancelled' && (
         <MeetingHostTools

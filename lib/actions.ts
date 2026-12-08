@@ -1,4 +1,4 @@
-export type ActionState = { error?: string; ok?: boolean; message?: string } | null
+export type ActionState = { error?: string; ok?: boolean; message?: string; id?: string } | null
 
 /** next 파라미터는 같은 사이트 내부 경로만 허용 (오픈 리다이렉트 방지) */
 export function safeNext(next: string | null | undefined, fallback = '/') {

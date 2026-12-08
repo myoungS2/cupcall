@@ -8,18 +8,22 @@ import { RealtimeRefresh } from '@/components/workspace/RealtimeRefresh'
 import { TopicHeader } from './TopicHeader'
 import { CommentForm } from './CommentForm'
 import { CommentActions } from './CommentActions'
+import { ATTACHMENT_COLUMNS, groupBy, type Attachment } from '@/lib/attachments'
+import { TargetFiles } from '@/components/files/TargetFiles'
+import { AttachmentList } from '@/components/files/AttachmentList'
 
 export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/board/[topicId]'>) {
   const { workspaceId, topicId } = await params
   const { supabase, user, role } = await getWorkspaceContext(workspaceId)
   if (!/^[0-9a-f-]{36}$/i.test(topicId)) notFound()
 
-  const [{ data: topic }, { data: comments }, { data: links }, { data: cats }, me] = await Promise.all([
+  const [{ data: topic }, { data: comments }, { data: links }, { data: cats }, me, { data: topicFiles }] = await Promise.all([
     supabase.from('topics').select('*, author:profiles(nickname)').eq('id', topicId).eq('workspace_id', workspaceId).maybeSingle(),
     supabase.from('topic_comments').select('*, author:profiles(nickname)').eq('topic_id', topicId).order('created_at'),
     supabase.from('meeting_topics').select('meeting:meetings(id, title, scheduled_at, status)').eq('topic_id', topicId),
     supabase.from('topics').select('category').eq('workspace_id', workspaceId).limit(500),
     getMyProfile(),
+    supabase.from('attachments').select(ATTACHMENT_COLUMNS).eq('topic_id', topicId).order('created_at'),
   ])
   if (!topic) notFound()
   const t = topic as Topic
@@ -29,13 +33,18 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
     .filter((m) => m !== null)
   const categories = [...new Set((cats ?? []).map((r) => r.category as string))]
   const tz = me?.timezone ?? 'Asia/Seoul'
+  const { data: commentFiles } = list.length
+    ? await supabase.from('attachments').select(ATTACHMENT_COLUMNS).in('comment_id', list.map((c) => c.id)).order('created_at')
+    : { data: [] }
+  const filesByComment = groupBy((commentFiles ?? []) as unknown as Attachment[], 'comment_id')
+  const isOwner = role === 'owner'
 
   const questions = list.filter((c) => c.kind === 'question')
   const openQuestions = questions.filter((q) => !q.resolved)
 
   return (
     <div className="mx-auto max-w-3xl">
-      <RealtimeRefresh workspaceId={workspaceId} tables={['topics', 'topic_comments']} />
+      <RealtimeRefresh workspaceId={workspaceId} tables={['topics', 'topic_comments', 'attachments']} />
       <Link href={`/w/${workspaceId}/board`} className="text-sm text-ink-soft hover:text-ink">
         ← 게시판
       </Link>
@@ -46,6 +55,15 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
         categories={categories}
         canEdit={t.author_id === user.id}
         canDelete={t.author_id === user.id || role === 'owner'}
+      />
+
+      <TargetFiles
+        workspaceId={workspaceId}
+        target={{ topic_id: t.id }}
+        items={(topicFiles ?? []) as unknown as Attachment[]}
+        userId={user.id}
+        isOwner={isOwner}
+        emptyText="기획서·사진·참고 자료를 올려 두면 회의 중에도 바로 열어 볼 수 있어요."
       />
 
       {meetings.length > 0 && (
@@ -62,7 +80,7 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
 
       <section className="mt-10">
         <h2 className="flex items-center gap-2 font-display text-xl">
-          이야기
+          댓글 · 질문
           <span className="font-sans text-sm text-ink-soft">
             댓글 {list.length - questions.length} · 질문 {questions.length}
             {openQuestions.length > 0 && ` (미해결 ${openQuestions.length})`}
@@ -92,11 +110,12 @@ export default async function TopicPage({ params }: PageProps<'/w/[workspaceId]/
                 />
               </div>
               <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{c.body}</p>
+              <AttachmentList items={filesByComment.get(c.id) ?? []} userId={user.id} isOwner={isOwner} compact />
             </li>
           ))}
         </ul>
 
-        <CommentForm topicId={t.id} />
+        <CommentForm topicId={t.id} workspaceId={workspaceId} />
       </section>
     </div>
   )
