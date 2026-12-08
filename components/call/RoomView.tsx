@@ -14,18 +14,20 @@ import {
   isTrackReference,
   useParticipants,
   useRoomContext,
+  useChat,
   useTracks,
 } from '@livekit/components-react'
 import { endMeeting } from '@/app/w/[workspaceId]/actions'
 import { AgendaPanel } from './AgendaPanel'
 import { BackgroundMenu } from './BackgroundMenu'
 import { MeetingFilesPanel } from './MeetingFilesPanel'
+import { ChatPanel } from './ChatPanel'
 import { useMeetingFiles } from './useMeetingFiles'
 import type { MeetingRoomProps } from './MeetingRoom'
 
 const canShareScreen = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
 
-type Panel = 'agenda' | 'files' | null
+type Panel = 'agenda' | 'files' | 'chat' | null
 
 export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId, isOwner, meetingFiles }: MeetingRoomProps) {
   const room = useRoomContext()
@@ -44,10 +46,16 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
   const { files, add, remove } = useMeetingFiles(meetingId, meetingFiles, userId, () => {
     if (panel !== 'files') setUnread((n) => n + 1)
   })
-  const openPanel = (p: Panel) => {
-    setPanel((cur) => (cur === p ? null : p))
-    if (p === 'files') setUnread(0)
+  const chat = useChat()
+  // 채팅 탭을 마지막으로 본 시점까지의 메시지 수. 그 뒤에 남이 보낸 것만 안 읽은 것으로 센다
+  const [chatSeen, setChatSeen] = useState(0)
+  const unreadChat = panel === 'chat' ? 0 : chat.chatMessages.slice(chatSeen).filter((m) => !m.from?.isLocal).length
+  const changePanel = (next: Panel) => {
+    if (panel === 'chat' || next === 'chat') setChatSeen(chat.chatMessages.length)
+    if (next === 'files') setUnread(0)
+    setPanel(next)
   }
+  const openPanel = (p: Exclude<Panel, null>) => changePanel(panel === p ? null : p)
   const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -91,6 +99,7 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
                 [
                   ['agenda', `안건 ${topics.length}`],
                   ['files', `파일 ${files.length}`],
+                  ['chat', '채팅'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -103,12 +112,14 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
                   {label}
                 </button>
               ))}
-              <button className="ml-auto rounded-full px-2 py-1 text-xs text-ink-soft hover:bg-mist hover:text-ink" onClick={() => setPanel(null)}>
+              <button className="ml-auto rounded-full px-2 py-1 text-xs text-ink-soft hover:bg-mist hover:text-ink" onClick={() => changePanel(null)}>
                 닫기
               </button>
             </div>
             {panel === 'agenda' ? (
               <AgendaPanel workspaceId={workspaceId} topics={topics} userId={userId} isOwner={isOwner} />
+            ) : panel === 'chat' ? (
+              <ChatPanel messages={chat.chatMessages} send={chat.send} isSending={chat.isSending} />
             ) : (
               <MeetingFilesPanel
                 workspaceId={workspaceId}
@@ -139,14 +150,11 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
         </button>
         <button className="lk-button relative" aria-pressed={panel === 'files'} onClick={() => openPanel('files')}>
           파일
-          {unread > 0 && (
-            <span
-              aria-label={`새 파일 ${unread}개`}
-              style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#e63b2e', color: '#fff', fontSize: 11, lineHeight: '18px', fontWeight: 700 }}
-            >
-              {unread}
-            </span>
-          )}
+          <Badge count={unread} label="새 파일" />
+        </button>
+        <button className="lk-button relative" aria-pressed={panel === 'chat'} onClick={() => openPanel('chat')}>
+          채팅
+          <Badge count={unreadChat} label="새 메시지" />
         </button>
         <DisconnectButton>나가기</DisconnectButton>
         {isHost && (
@@ -156,5 +164,17 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics, userId
         )}
       </div>
     </LayoutContextProvider>
+  )
+}
+
+function Badge({ count, label }: { count: number; label: string }) {
+  if (count <= 0) return null
+  return (
+    <span
+      aria-label={`${label} ${count}개`}
+      style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#e63b2e', color: '#fff', fontSize: 11, lineHeight: '18px', fontWeight: 700 }}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
   )
 }
