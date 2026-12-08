@@ -17,7 +17,7 @@ import {
   useTracks,
 } from '@livekit/components-react'
 import { endMeeting } from '@/app/w/[workspaceId]/actions'
-import { StatusTag } from '@/components/workspace/StatusTag'
+import { AgendaPanel } from './AgendaPanel'
 import { BackgroundMenu } from './BackgroundMenu'
 import type { MeetingRoomProps } from './MeetingRoom'
 
@@ -35,7 +35,7 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics }: Meet
   )
   const screen = tracks.find((t) => isTrackReference(t) && t.publication.source === Track.Source.ScreenShare)
   const cams = tracks.filter((t) => t.source === Track.Source.Camera)
-  const [showAgenda, setShowAgenda] = useState(false)
+  const [showAgenda, setShowAgenda] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -72,36 +72,7 @@ export function RoomView({ workspaceId, meetingId, title, isHost, topics }: Meet
           )}
         </div>
 
-        {showAgenda && (
-          <aside className="absolute inset-x-2 bottom-20 top-14 z-10 overflow-y-auto rounded-2xl bg-paper p-4 text-ink shadow-xl md:static md:mr-2 md:w-72 md:shrink-0">
-            <div className="flex items-center justify-between">
-              <p className="font-display text-lg">오늘의 안건</p>
-              <button className="text-sm text-ink-soft" onClick={() => setShowAgenda(false)}>
-                닫기
-              </button>
-            </div>
-            {topics.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-soft">올린 안건이 없어요.</p>
-            ) : (
-              <ol className="mt-3 space-y-2">
-                {topics.map((t, i) => (
-                  <li key={t.id}>
-                    <a
-                      href={`/w/${workspaceId}/board/${t.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-2 rounded-xl border border-line p-2 text-sm hover:bg-mist"
-                    >
-                      <span className="w-4 text-center text-xs text-ink-soft">{i + 1}</span>
-                      <StatusTag status={t.status} />
-                      <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </aside>
-        )}
+        {showAgenda && <AgendaPanel workspaceId={workspaceId} topics={topics} onClose={() => setShowAgenda(false)} />}
       </div>
 
       {error && <p className="px-4 text-center text-sm text-thread">{error}</p>}

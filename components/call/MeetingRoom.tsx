@@ -13,7 +13,7 @@ import {
   type LocalUserChoices,
 } from '@livekit/components-react'
 import { startMeeting } from '@/app/w/[workspaceId]/actions'
-import type { Topic } from '@/lib/types'
+import type { AgendaTopic } from './AgendaPanel'
 import { RoomView } from './RoomView'
 
 export type MeetingRoomProps = {
@@ -22,7 +22,7 @@ export type MeetingRoomProps = {
   title: string
   nickname: string
   isHost: boolean
-  topics: Pick<Topic, 'id' | 'title' | 'status'>[]
+  topics: AgendaTopic[]
   backHref: string
 }
 

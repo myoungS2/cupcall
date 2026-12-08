@@ -3,10 +3,11 @@ import { notFound } from 'next/navigation'
 import { getMyProfile } from '@/lib/supabase/server'
 import { getWorkspaceContext } from '@/lib/workspace'
 import { isLivekitConfigured } from '@/lib/livekit'
-import type { Meeting, Topic } from '@/lib/types'
+import type { Meeting } from '@/lib/types'
+import type { AgendaComment, AgendaTopic } from '@/components/call/AgendaPanel'
 import { RoomLoader } from '@/components/call/RoomLoader'
 
-type AgendaRow = { topic: Pick<Topic, 'id' | 'title' | 'status'> | null }
+type AgendaRow = { topic: (Omit<AgendaTopic, 'comments'> & { topic_comments: AgendaComment[] }) | null }
 
 export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspaceId]/meetings/[meetingId]/room'>) {
   const { workspaceId, meetingId } = await params
@@ -15,7 +16,11 @@ export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspa
 
   const [{ data: meeting }, { data: agenda }, me] = await Promise.all([
     supabase.from('meetings').select('*').eq('id', meetingId).eq('workspace_id', workspaceId).maybeSingle(),
-    supabase.from('meeting_topics').select('topic:topics(id, title, status)').eq('meeting_id', meetingId).order('position'),
+    supabase
+      .from('meeting_topics')
+      .select('topic:topics(id, title, body, category, status, topic_comments(id, kind, body, resolved, created_at, author:profiles(nickname)))')
+      .eq('meeting_id', meetingId)
+      .order('position'),
     getMyProfile(),
   ])
   if (!meeting) notFound()
@@ -36,7 +41,10 @@ export default async function MeetingRoomPage({ params }: PageProps<'/w/[workspa
     )
   }
 
-  const topics = ((agenda ?? []) as unknown as AgendaRow[]).map((a) => a.topic).filter((t) => t !== null)
+  const topics: AgendaTopic[] = ((agenda ?? []) as unknown as AgendaRow[])
+    .map((a) => a.topic)
+    .filter((t) => t !== null)
+    .map(({ topic_comments, ...t }) => ({ ...t, comments: [...topic_comments].sort((a, b) => a.created_at.localeCompare(b.created_at)) }))
   return (
     <RoomLoader
       workspaceId={workspaceId}
