@@ -289,6 +289,20 @@ export async function leaveWorkspace(workspaceId: string): Promise<ActionState> 
   redirect('/')
 }
 
+/** 공간 삭제: 안건·댓글·회의·초대가 모두 함께 지워진다. 실수 방지를 위해 공간 이름을 한 번 더 입력받는다. */
+export async function deleteWorkspace(workspaceId: string, _: ActionState, formData: FormData): Promise<ActionState> {
+  await requireUser()
+  const id = uuid.parse(workspaceId)
+  const supabase = await createClient()
+  const { data: ws } = await supabase.from('workspaces').select('name').eq('id', id).maybeSingle()
+  if (!ws) return { error: '공간을 찾을 수 없어요.' }
+  if (String(formData.get('confirm') ?? '').trim() !== ws.name) return { error: '공간 이름이 맞지 않아요.' }
+  const { data, error } = await supabase.from('workspaces').delete().eq('id', id).select('id')
+  if (error) return { error: friendlyError(error) }
+  if (!data?.length) return { error: '공간 소유자만 지울 수 있어요.' }
+  redirect('/')
+}
+
 export async function renameWorkspace(workspaceId: string, _: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser()
   const parsed = z.string().trim().min(1, '이름을 입력해 주세요').max(40, '40자 이내로 써 주세요').safeParse(formData.get('name'))

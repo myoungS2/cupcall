@@ -8,6 +8,7 @@ const TABS = [
   { seg: 'meetings', label: '회의', dot: 'bg-cup' },
   { seg: 'space', label: '가상 회의실', dot: 'bg-grape' },
   { seg: 'members', label: '멤버', dot: 'bg-sky' },
+  { seg: 'settings', label: '설정', dot: 'bg-ink-soft' },
 ]
 
 export function WorkspaceNav({ workspaceId }: { workspaceId: string }) {

@@ -2,13 +2,13 @@ import { getMembers, getWorkspaceContext } from '@/lib/workspace'
 import { formatInTz, tzCity } from '@/lib/time'
 import type { Invite } from '@/lib/types'
 import { InvitePanel } from './InvitePanel'
-import { MemberRowActions, LeaveButton, RenameForm } from './MemberControls'
+import { MemberRowActions } from './MemberControls'
 
 export const metadata = { title: '멤버' }
 
 export default async function MembersPage({ params }: PageProps<'/w/[workspaceId]/members'>) {
   const { workspaceId } = await params
-  const { supabase, user, role, workspace } = await getWorkspaceContext(workspaceId)
+  const { supabase, user, role } = await getWorkspaceContext(workspaceId)
   const members = await getMembers(workspaceId)
   const isOwner = role === 'owner'
   const invites = isOwner
@@ -49,15 +49,10 @@ export default async function MembersPage({ params }: PageProps<'/w/[workspaceId
             workspaceId={workspaceId}
             invites={invites.map((i) => ({ ...i, expired: new Date(i.expires_at) <= now || i.remaining_uses === 0 }))}
           />
-          <section className="mt-10">
-            <h2 className="font-display text-xl">공간 설정</h2>
-            <RenameForm workspaceId={workspaceId} name={workspace.name} />
-          </section>
         </>
       ) : (
         <section className="mt-10">
           <p className="text-sm text-ink-soft">새 멤버 초대는 공간 소유자가 할 수 있어요.</p>
-          <LeaveButton workspaceId={workspaceId} />
         </section>
       )}
     </div>

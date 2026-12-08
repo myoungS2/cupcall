@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition } from 'react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { FormError } from '@/components/ui/FormError'
-import { leaveWorkspace, removeMember, renameWorkspace } from '../actions'
+import { deleteWorkspace, leaveWorkspace, removeMember, renameWorkspace } from '../actions'
 
 export function MemberRowActions({ workspaceId, userId, nickname }: { workspaceId: string; userId: string; nickname: string }) {
   const [pending, start] = useTransition()
@@ -68,6 +68,35 @@ export function RenameForm({ workspaceId, name }: { workspaceId: string; name: s
         <FormError message={state?.error} />
         {state?.ok && <p className="text-sm font-semibold text-cup-deep">{state.message}</p>}
       </div>
+    </form>
+  )
+}
+
+export function DeleteWorkspaceForm({ workspaceId, name }: { workspaceId: string; name: string }) {
+  const [state, action] = useActionState(deleteWorkspace.bind(null, workspaceId), null)
+  const [typed, setTyped] = useState('')
+  return (
+    <form action={action} className="mt-3 rounded-3xl border border-thread/40 bg-thread/5 p-4">
+      <p className="text-sm leading-6">
+        공간을 지우면 <b>안건·댓글·회의·초대 링크가 모두 사라지고</b> 되돌릴 수 없어요. 멤버들도 더 이상 들어올 수 없어요.
+      </p>
+      <label htmlFor="ws-delete" className="px-label mt-3">
+        확인을 위해 공간 이름 <b className="text-ink">{name}</b> 을(를) 입력하세요
+      </label>
+      <div className="flex flex-wrap gap-3">
+        <input
+          id="ws-delete"
+          name="confirm"
+          autoComplete="off"
+          className="px-input min-w-48 flex-1"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+        <SubmitButton className="px-btn px-btn-thread" pendingText="지우는 중…" disabled={typed.trim() !== name}>
+          공간 삭제
+        </SubmitButton>
+      </div>
+      <FormError message={state?.error} />
     </form>
   )
 }
