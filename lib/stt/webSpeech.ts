@@ -38,6 +38,10 @@ export function createWebSpeech(handlers: SttHandlers, lang = 'ko-KR'): SttEngin
   let restartTimer: ReturnType<typeof setTimeout> | null = null
   let segmentStart: Date | null = null
   let failures = 0
+  // 한 번이라도 인식 결과를 받았는지. 크롬이 아닌 크로미움 계열(Ego Lite·Arc 등)은
+  // 음성인식 API 는 있지만 구글 음성 서버에 못 붙어 처음부터 network 오류만 낸다.
+  let everHeard = false
+  let networkErrors = 0
 
   const launch = () => {
     if (!running) return
@@ -47,6 +51,7 @@ export function createWebSpeech(handlers: SttHandlers, lang = 'ko-KR'): SttEngin
     rec.interimResults = true
     rec.onresult = (e) => {
       failures = 0
+      everHeard = true
       let interim = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]
@@ -67,12 +72,18 @@ export function createWebSpeech(handlers: SttHandlers, lang = 'ko-KR'): SttEngin
         handlers.onFatal?.('브라우저가 음성인식을 막았어요. 주소창의 마이크 권한을 확인해 주세요.')
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
         failures++
+        if (e.error === 'network') networkErrors++
       }
     }
     rec.onend = () => {
       handlers.onInterim?.('')
       segmentStart = null
       if (!running) return
+      if (!everHeard && networkErrors >= 2) {
+        running = false
+        handlers.onFatal?.('이 브라우저에서는 음성인식이 안 돼요. 내 발화를 기록하려면 PC 크롬(Google Chrome)에서 들어와 주세요.')
+        return
+      }
       if (failures >= 5) {
         running = false
         handlers.onFatal?.('음성인식이 계속 끊겨요. 네트워크를 확인하고 기록을 다시 켜 주세요.')

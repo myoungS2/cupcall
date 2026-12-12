@@ -71,11 +71,11 @@ export function MinutesMaker({
       {mode === 'api' ? (
         <div className="space-y-3 text-sm">
           <p className="leading-6 text-ink-soft">
-            내 Anthropic API 키로 Claude 가 발화 {segmentCount}개를 읽고 회의록을 써요. 1분 정도 걸릴 수 있어요.
+            내 Anthropic API 키로 Claude가 발화 {segmentCount}개를 읽고 회의록을 써요. 1분 정도 걸릴 수 있어요.
           </p>
           {hasKey ? (
             <button className="px-btn px-btn-primary" disabled={running || segmentCount === 0} onClick={runApi}>
-              {running ? 'Claude 가 정리하는 중… (창을 닫지 마세요)' : '회의록 자동 정리'}
+              {running ? 'Claude가 정리하는 중… (창을 닫지 마세요)' : '회의록 자동 정리'}
             </button>
           ) : (
             <p className="rounded-2xl bg-mist p-3">
@@ -91,15 +91,15 @@ export function MinutesMaker({
       ) : (
         <div className="space-y-3 text-sm">
           <ol className="list-decimal space-y-1 pl-5 leading-6 text-ink-soft">
-            <li>아래 버튼을 누르면 정리 요청문(발화 {segmentCount}개 포함)이 복사되고 claude.ai 가 새 탭으로 열려요.</li>
+            <li>아래 버튼을 누르면 정리 요청문(발화 {segmentCount}개 포함)이 복사되고 claude.ai가 새 탭으로 열려요.</li>
             <li>claude.ai 대화창에 붙여 넣고(⌘V) 보내요.</li>
-            <li>Claude 의 답을 통째로 복사해서 아래 칸에 붙여 넣고 저장해요.</li>
+            <li>Claude의 답을 통째로 복사해서 아래 칸에 붙여 넣고 저장해요.</li>
           </ol>
           <button className="px-btn" onClick={copy} disabled={segmentCount === 0}>
             {copied ? '✓ 복사했어요 (다시 복사)' : '① 요청문 복사하고 claude.ai 열기'}
           </button>
           <form action={action} className="space-y-2">
-            <textarea name="body_md" required rows={8} className="px-input resize-y font-mono text-xs leading-5" placeholder="## 요약&#10;…Claude 의 답을 여기에 붙여 넣어 주세요" aria-label="회의록 붙여 넣기" />
+            <textarea name="body_md" required rows={8} className="px-input resize-y text-sm leading-6" placeholder="## 요약&#10;…Claude의 답을 여기에 붙여 넣어 주세요" aria-label="회의록 붙여 넣기" />
             <FormError message={state?.error} />
             <SubmitButton pendingText="저장하는 중…">② 회의록 저장</SubmitButton>
           </form>

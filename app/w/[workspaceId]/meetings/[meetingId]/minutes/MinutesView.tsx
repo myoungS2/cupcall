@@ -65,7 +65,7 @@ export function MinutesView({
       {state?.ok && !editing && <p className="mb-3 text-sm text-cup-deep">✓ {state.message}</p>}
       {editing ? (
         <form action={action} className="space-y-2">
-          <textarea name="body_md" defaultValue={body} rows={22} className="px-input resize-y font-mono text-xs leading-5" aria-label="회의록 고치기" />
+          <textarea name="body_md" defaultValue={body} rows={22} className="px-input resize-y text-sm leading-6" aria-label="회의록 고치기" />
           <p className="text-xs text-ink-soft">결정 사항에 [T1] 처럼 안건 번호를 붙이면 그 안건이 &lsquo;결정됨&rsquo;으로 바뀌어요.</p>
           <FormError message={state?.error} />
           <div className="flex gap-2">
