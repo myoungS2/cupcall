@@ -2,6 +2,7 @@ import { AppHeader } from '@/components/layout/AppHeader'
 import { getMyProfile, requireUser } from '@/lib/supabase/server'
 import { ProfileForm } from './ProfileForm'
 import { ApiKeyForm } from './ApiKeyForm'
+import { PushToggle } from '@/components/push/PushToggle'
 import { getMyKeyHint } from '@/lib/secrets'
 import { createClient } from '@/lib/supabase/server'
 
@@ -19,6 +20,11 @@ export default async function SettingsPage() {
         <p className="mt-1 text-sm text-ink-soft">{user.email}</p>
         {me && <ProfileForm nickname={me.nickname} timezone={me.timezone} />}
         <ApiKeyForm hint={hint} />
+        <section className="px-card mt-6 p-5">
+          <h2 className="font-display text-xl">알림</h2>
+          <p className="mt-1 mb-3 text-sm text-ink-soft">팀원이 가상 회의실로 부르면 휴대폰·컴퓨터로 알려 드려요. 기기마다 따로 켜요.</p>
+          <PushToggle />
+        </section>
       </main>
     </>
   )

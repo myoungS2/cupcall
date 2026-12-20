@@ -9,6 +9,7 @@ import { toLook, type Look } from '@/lib/space/look'
 import { LookPicker } from './LookPicker'
 import { TeamProgress } from './TeamProgress'
 import { CallButton, useLobby } from './Lobby'
+import { PushToggle } from '@/components/push/PushToggle'
 import { STATUSES, toStatus, withStatus, type StatusId } from '@/lib/space/status'
 import { unlockedAt, type UnlockId } from '@/lib/space/unlocks'
 import { createSpaceScene, type SpaceScene } from './scene'
@@ -259,6 +260,18 @@ export function SpaceRoom({
         if (joined) channel.track(meta())
       })
 
+    // 연결이 잠깐 끊겼다 다시 이어지면 '나 여기 있어요'(presence)를 다시 알려야 남에게 보인다.
+    // 혹시 놓쳐도 15초마다, 그리고 탭으로 돌아올 때 다시 알린다.
+    const keepAlive = setInterval(() => {
+      if (joined) channel.track(meta())
+    }, 15_000)
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      if (joined) channel.track(meta())
+      else supabase.realtime.connect()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
     let lastSent = ''
     let wasMoving = false
     const sendTimer = setInterval(() => {
@@ -450,6 +463,8 @@ export function SpaceRoom({
     return () => {
       cancelAnimationFrame(raf)
       clearInterval(sendTimer)
+      clearInterval(keepAlive)
+      document.removeEventListener('visibilitychange', onVisible)
       resize.disconnect()
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
@@ -556,7 +571,7 @@ export function SpaceRoom({
         <span>방향키·WASD 또는 가고 싶은 곳을 눌러 움직여요. 끌면 방을 돌려 보고, 휠로 확대해요. 의자에 앉으면 회의에 들어갈 수 있어요.</span>
         <span className="ml-auto">
           <span className={`mr-1 inline-block size-2 rounded-full ${online ? 'bg-cup-deep' : 'bg-line'}`} aria-hidden />
-          지금 여기 {here.length}명 · {here.join(', ')}
+          {online ? `지금 여기 ${here.length}명 · ${here.join(', ')}` : '연결이 끊겼어요 · 다시 잇는 중…'}
         </span>
         {lobby && <CallButton call={lobby.call} />}
       </div>
@@ -573,6 +588,9 @@ export function SpaceRoom({
             {st.emoji} {st.label}
           </button>
         ))}
+      </div>
+      <div className="mt-2">
+        <PushToggle compact />
       </div>
       <section className="px-card mt-3 p-3" aria-label="로비 채팅">
         <div ref={chatBoxRef} className="max-h-36 space-y-1 overflow-y-auto text-sm" aria-live="polite">

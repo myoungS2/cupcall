@@ -19,7 +19,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // 서비스 워커는 고치면 바로 퍼지도록 캐시하지 않는다
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
+    ];
   },
   // 모든 화면이 로그인한 사용자별 데이터라 미리 렌더할 부분이 없다 → 요청 시점 렌더링
   cacheComponents: false,

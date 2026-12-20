@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { usePathname } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { toStatus, withStatus, type StatusId } from '@/lib/space/status'
+import { callTeamByPush } from '@/app/w/[workspaceId]/space/actions'
 
 /**
  * 팀 공간 어느 화면에 있든 '지금 가상 회의실에 누가 있는지'를 알고, 회의실에서 부르면 알림을 받는다.
@@ -14,12 +15,12 @@ type Lobby = {
   /** 지금 가상 회의실에 있는 다른 사람들 */
   inRoom: string[]
   setInSpace: (on: boolean) => void
-  /** 팀원 모두에게 '가상 회의실로 와요' 알림. 보냈으면 true */
-  call: () => boolean
+  /** 팀원 모두에게 '가상 회의실로 와요' 알림. 결과 문구를 돌려준다 (실패면 null) */
+  call: () => Promise<string | null>
   status: StatusId
   setStatus: (status: StatusId) => void
 }
-type Presence = { nickname: string; status?: StatusId }
+type Presence = { nickname: string; status?: StatusId; inSpace?: boolean }
 type CallMsg = { id: string; nickname: string }
 
 const LobbyContext = createContext<Lobby | null>(null)
@@ -47,6 +48,7 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
   const joinedRef = useRef(false)
   const inSpaceRef = useRef(false)
+  const onlineRef = useRef<string[]>([])
   useEffect(() => {
     onSpaceRef.current = quiet
   }, [quiet])
@@ -59,10 +61,14 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
     channel
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<Presence>()
+        onlineRef.current = Object.keys(state)
         setInRoom(
           Object.entries(state)
-            .filter(([id]) => id !== me.id)
-            .map(([, metas]) => withStatus(metas[0]?.nickname ?? '누군가', toStatus(metas[0]?.status))),
+            .filter(([id, metas]) => id !== me.id && metas.some((m) => m.inSpace))
+            .map(([, metas]) => {
+              const m = metas.find((x) => x.inSpace) ?? metas[0]
+              return withStatus(m?.nickname ?? '누군가', toStatus(m?.status))
+            }),
         )
       })
       .on('broadcast', { event: 'call' }, ({ payload }) => {
@@ -75,9 +81,14 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
       })
       .subscribe((status) => {
         joinedRef.current = status === 'SUBSCRIBED'
-        if (joinedRef.current && inSpaceRef.current) channel.track({ nickname: me.nickname, status: statusRef.current })
+        if (joinedRef.current) channel.track({ nickname: me.nickname, status: statusRef.current, inSpace: inSpaceRef.current })
       })
+    // 잠깐 끊겼다 이어져도 회의실에 있다는 표시가 사라지지 않게 주기적으로 다시 알린다
+    const keepAlive = setInterval(() => {
+      if (joinedRef.current) channel.track({ nickname: me.nickname, status: statusRef.current, inSpace: inSpaceRef.current })
+    }, 15_000)
     return () => {
+      clearInterval(keepAlive)
       if (hideTimer) clearTimeout(hideTimer)
       joinedRef.current = false
       channelRef.current = null
@@ -91,8 +102,7 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
       setInSpaceState(on)
       const channel = channelRef.current
       if (!channel || !joinedRef.current) return
-      if (on) channel.track({ nickname: me.nickname, status: statusRef.current })
-      else channel.untrack()
+      channel.track({ nickname: me.nickname, status: statusRef.current, inSpace: on })
     },
     [me.nickname],
   )
@@ -101,16 +111,20 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
       statusRef.current = next
       setStatusState(next)
       localStorage.setItem(statusKey, next)
-      if (channelRef.current && joinedRef.current && inSpaceRef.current) channelRef.current.track({ nickname: me.nickname, status: next })
+      if (channelRef.current && joinedRef.current) channelRef.current.track({ nickname: me.nickname, status: next, inSpace: inSpaceRef.current })
     },
     [me.nickname, statusKey],
   )
-  const call = useCallback(() => {
+  const call = useCallback(async () => {
     const channel = channelRef.current
-    if (!channel || !joinedRef.current) return false
+    if (!channel || !joinedRef.current) return null
+    // 컵콜을 켜 둔 사람: 화면 안 알림
     channel.send({ type: 'broadcast', event: 'call', payload: { id: me.id, nickname: me.nickname } satisfies CallMsg })
-    return true
-  }, [me.id, me.nickname])
+    // 앱을 닫아 둔 사람: 휴대폰·컴퓨터 푸시 알림
+    const r = await callTeamByPush(workspaceId, onlineRef.current).catch(() => null)
+    if (!r || 'error' in r) return '불렀어요'
+    return r.sent ? `불렀어요 · ${r.sent}개 기기에 알림` : '불렀어요'
+  }, [me.id, me.nickname, workspaceId])
 
   const names = inRoom.length > 2 ? `${inRoom.slice(0, 2).join(', ')} 외 ${inRoom.length - 2}명` : inRoom.join(', ')
 
@@ -152,9 +166,10 @@ export function LobbyProvider({ workspaceId, me, children }: { workspaceId: stri
 }
 
 /** 가상 회의실에서 팀원을 부르는 버튼. 한 번 부르면 1분 쉰다. */
-export function CallButton({ call }: { call: () => boolean }) {
+export function CallButton({ call }: { call: () => Promise<string | null> }) {
   const [sentAt, setSentAt] = useState(0)
   const [now, setNow] = useState(0)
+  const [label, setLabel] = useState('불렀어요')
   useEffect(() => {
     if (!sentAt) return
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -165,16 +180,18 @@ export function CallButton({ call }: { call: () => boolean }) {
     <button
       className="px-btn text-xs"
       disabled={left > 0}
-      onClick={() => {
-        if (call()) {
-          const t = Date.now()
-          setSentAt(t)
-          setNow(t)
-        }
+      onClick={async () => {
+        const t = Date.now()
+        setSentAt(t)
+        setNow(t)
+        setLabel('부르는 중…')
+        const r = await call()
+        if (r) setLabel(r)
+        else setSentAt(0)
       }}
-      title="팀 공간의 다른 화면을 보고 있는 팀원에게 알림이 가요"
+      title="팀원에게 알림이 가요. 앱을 닫아 둔 사람도 알림을 켜 뒀으면 받아요"
     >
-      {left > 0 ? `👋 불렀어요 (${left}초)` : '👋 팀원 부르기'}
+      {left > 0 ? `👋 ${label} (${left}초)` : '👋 팀원 부르기'}
     </button>
   )
 }

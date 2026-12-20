@@ -3,7 +3,9 @@ import { createClient as createPlainClient } from '@supabase/supabase-js'
 import { SUPABASE_KEY, SUPABASE_URL } from './env'
 
 export function createClient() {
-  return createBrowserClient(SUPABASE_URL, SUPABASE_KEY)
+  // 탭이 뒤로 가거나 화면이 꺼져도 실시간 연결 확인(heartbeat)이 멈추지 않게 Web Worker 에서 보낸다.
+  // 멈추면 서버가 나간 사람으로 처리해 가상 회의실에서 갑자기 사라진다.
+  return createBrowserClient(SUPABASE_URL, SUPABASE_KEY, { realtime: { worker: true } })
 }
 
 /**
