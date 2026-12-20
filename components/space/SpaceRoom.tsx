@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { SEATS, SPAWN, TABLE, TILE, collides, findPath, lookOf, zoneAt, type Dir, type ZoneKind } from '@/lib/space/map'
+import { SEATS, SPAWN, TABLE, TILE, collides, findPath, setUnlockedSpots, zoneAt, type Dir, type ZoneKind } from '@/lib/space/map'
+import { toLook, type Look } from '@/lib/space/look'
+import { LookPicker } from './LookPicker'
+import { TeamProgress } from './TeamProgress'
+import { unlockedAt, type UnlockId } from '@/lib/space/unlocks'
 import { createSpaceScene, type SpaceScene } from './scene'
 
 export type LobbyMeeting = { id: string; title: string; status: 'live' | 'scheduled'; when: string | null }
@@ -18,11 +22,11 @@ type Person = {
   ty: number
   dir: Dir
   moving: boolean
-  shirt: string
-  hair: string
+  look: Look
+  lookKey: string
 }
 type PosMsg = { id: string; x: number; y: number; dir: Dir; moving: boolean }
-type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir }
+type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir; look?: unknown }
 
 const SPEED = 78 // 1초에 움직이는 픽셀
 const KEYS: Record<string, [number, number]> = {
@@ -45,10 +49,16 @@ export function SpaceRoom({
   workspaceId,
   me,
   meeting,
+  saveLook,
+  points = 0,
 }: {
   workspaceId: string
-  me: { id: string; nickname: string }
+  me: { id: string; nickname: string; avatar?: unknown }
   meeting: LobbyMeeting | null
+  /** 차림을 프로필에 저장하는 서버 액션 (없으면 이 화면에서만 바뀐다) */
+  saveLook?: (look: Look) => Promise<{ error?: string } | void>
+  /** 팀 포인트. 쌓일수록 회의실에 물건이 생긴다 */
+  points?: number
 }) {
   const router = useRouter()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -57,6 +67,11 @@ export function SpaceRoom({
   const tagRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<SpaceScene | null>(null)
   const [unsupported, setUnsupported] = useState(false)
+  const [look, setLook] = useState<Look>(() => toLook(me.avatar, me.id))
+  const lookRef = useRef(look)
+  const applyLookRef = useRef<((look: Look) => void) | null>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [saveNote, setSaveNote] = useState('')
   const [zone, setZone] = useState<ZoneKind | null>(null)
   const [here, setHere] = useState<string[]>([me.nickname])
   const [online, setOnline] = useState(false)
@@ -66,6 +81,16 @@ export function SpaceRoom({
   useEffect(() => {
     signRef.current = sign
   }, [sign])
+
+  const unlocked = unlockedAt(points)
+  const unlockedKey = unlocked.join(',')
+  const unlockedRef = useRef(unlocked)
+  useEffect(() => {
+    const ids = unlockedKey ? (unlockedKey.split(',') as UnlockId[]) : []
+    unlockedRef.current = ids
+    setUnlockedSpots(ids)
+    sceneRef.current?.setUnlocked(ids)
+  }, [unlockedKey])
 
   const roomHref = meeting ? `/w/${workspaceId}/meetings/${meeting.id}/room` : null
   const actionHref = zone === 'seat' ? (roomHref ?? `/w/${workspaceId}/meetings/new`) : zone === 'board' ? `/w/${workspaceId}/board` : null
@@ -89,12 +114,13 @@ export function SpaceRoom({
     }
     sceneRef.current = scene
     scene.setSign(signRef.current)
+    scene.setUnlocked(unlockedRef.current)
     const resize = new ResizeObserver(() => scene.setSize(wrap.clientWidth, wrap.clientHeight))
     resize.observe(wrap)
     scene.setSize(wrap.clientWidth, wrap.clientHeight)
 
-    const self: Person = { id: me.id, nickname: me.nickname, ...SPAWN, tx: SPAWN.x, ty: SPAWN.y, dir: 'up', moving: false, ...lookOf(me.id) }
-    scene.addPerson(self.id, self)
+    const self: Person = { id: me.id, nickname: me.nickname, ...SPAWN, tx: SPAWN.x, ty: SPAWN.y, dir: 'up', moving: false, look: lookRef.current, lookKey: '' }
+    scene.addPerson(self.id, self.look)
     const others = new Map<string, Person>()
     const labelEls = new Map<string, HTMLSpanElement>()
     const held = new Set<string>()
@@ -105,17 +131,33 @@ export function SpaceRoom({
     const supabase = createClient()
     const channel = supabase.channel(`space-${workspaceId}`, { config: { broadcast: { self: false }, presence: { key: me.id } } })
     let joined = false
-    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir })
+    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir, look: self.look })
+    // 꾸미기에서 차림을 바꾸면 내 캐릭터와 다른 사람 화면에 바로 반영한다
+    applyLookRef.current = (next) => {
+      self.look = next
+      scene.setLook(self.id, next)
+      if (joined) channel.track(meta())
+    }
     channel
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<PresenceMeta>()
         const ids = new Set(Object.keys(state))
         for (const id of ids) {
-          if (id === me.id || others.has(id)) continue
+          if (id === me.id) continue
           const m = state[id][0]
-          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, ...lookOf(id) }
+          const lookKey = JSON.stringify(m.look ?? null)
+          const known = others.get(id)
+          if (known) {
+            if (known.lookKey !== lookKey) {
+              known.look = toLook(m.look, id)
+              known.lookKey = lookKey
+              scene.setLook(id, known.look)
+            }
+            continue
+          }
+          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, look: toLook(m.look, id), lookKey }
           others.set(id, o)
-          scene.addPerson(id, o)
+          scene.addPerson(id, o.look)
         }
         for (const id of [...others.keys()]) {
           if (ids.has(id)) continue
@@ -337,9 +379,23 @@ export function SpaceRoom({
       supabase.removeChannel(channel)
       labels.replaceChildren()
       sceneRef.current = null
+      applyLookRef.current = null
       scene.dispose()
     }
   }, [workspaceId, me.id, me.nickname, router])
+
+  function changeLook(next: Look) {
+    setLook(next)
+    lookRef.current = next
+    applyLookRef.current?.(next)
+    if (!saveLook) return
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    setSaveNote('')
+    saveTimer.current = setTimeout(async () => {
+      const r = await saveLook(next)
+      setSaveNote(r?.error ?? '저장했어요')
+    }, 600)
+  }
 
   return (
     <div>
@@ -417,6 +473,8 @@ export function SpaceRoom({
           지금 여기 {here.length}명 · {here.join(', ')}
         </span>
       </div>
+      <TeamProgress workspaceId={workspaceId} points={points} />
+      <LookPicker look={look} onChange={changeLook} note={saveNote} />
     </div>
   )
 }

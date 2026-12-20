@@ -3,6 +3,8 @@ import {
   BoxGeometry,
   CapsuleGeometry,
   CatmullRomCurve3,
+  ConeGeometry,
+  Color,
   CylinderGeometry,
   DirectionalLight,
   Group,
@@ -17,6 +19,7 @@ import {
   Raycaster,
   Scene,
   SphereGeometry,
+  TorusGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -25,7 +28,9 @@ import {
   type Material,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { BOARD, COLS, DOOR, PLANTS, ROWS, RUG, SEATS, SOFA, TABLE, TILE, WINDOW, type Dir } from '@/lib/space/map'
+import type { Look } from '@/lib/space/look'
+import { BOARD, COLS, DOOR, PLANTS, ROWS, RUG, SEATS, SOFA, TABLE, TILE, UNLOCK_SPOTS, WINDOW, type Dir } from '@/lib/space/map'
+import type { UnlockId } from '@/lib/space/unlocks'
 
 /**
  * 가상 회의실을 위에서 비스듬히 내려다보는 작은 3D 방으로 그린다.
@@ -154,11 +159,14 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
   box(scene, 0.9, 0.22, 0.02, wx - 0.9, 2.25, Z0 + 0.125, '#ffffff', 0.1, 'none')
   box(scene, 0.7, 0.18, 0.02, wx + 0.95, 1.55, Z0 + 0.125, '#ffffff', 0.08, 'none')
 
-  // 벽시계
-  const clock = mesh(new CylinderGeometry(0.38, 0.38, 0.08, 24), mat('#ffffff'), scene, 11, 2.35, Z0 + 0.06)
-  clock.rotation.x = Math.PI / 2
-  box(scene, 0.04, 0.24, 0.02, 11, 2.35, Z0 + 0.11, '#1f2a1c', 0, 'none')
-  box(scene, 0.18, 0.04, 0.02, 11.08, 2.33, Z0 + 0.11, '#1f2a1c', 0, 'none')
+  // 벽시계 (빔프로젝터 화면이 생기면 옆으로 비켜 준다)
+  const clock = new Group()
+  const face = mesh(new CylinderGeometry(0.38, 0.38, 0.08, 24), mat('#ffffff'), clock, 0, 2.35, Z0 + 0.06)
+  face.rotation.x = Math.PI / 2
+  box(clock, 0.04, 0.24, 0.02, 0, 2.35, Z0 + 0.11, '#1f2a1c', 0, 'none')
+  box(clock, 0.18, 0.04, 0.02, 0.08, 2.33, Z0 + 0.11, '#1f2a1c', 0, 'none')
+  clock.position.x = 11
+  scene.add(clock)
 
   // 왼쪽 벽 액자 (컵콜 색)
   box(scene, 0.06, 1.1, 1.5, X0 + 0.04, 1.5, 7.2, '#ffffff', 0.02)
@@ -222,37 +230,252 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
   box(scene, SOFA.w / 2 - 0.15, 0.2, 0.8, sx + SOFA.w / 4 - 0.02, 0.28, sz, '#7d6ff0', 0.08)
   for (const s of [-1, 1]) box(scene, 0.28, 0.62, 0.9, sx + s * (SOFA.w / 2 - 0.14), 0, sz, '#5a4bd0', 0.1)
 
-  // ── 캐릭터 ──
+  // ── 포인트로 생기는 물건 (처음엔 숨겨 두고 setUnlocked 로 보인다) ──
+  const extras = new Map<UnlockId, Group>()
+  const extra = (id: UnlockId) => {
+    const g = new Group()
+    g.visible = false
+    scene.add(g)
+    extras.set(id, g)
+    return g
+  }
+  const GOLD = '#e8b923'
+
+  // 커피 머신: 왼쪽 벽에 붙은 작은 조리대
+  {
+    const g = extra('coffee')
+    const c = UNLOCK_SPOTS.coffee
+    const z = c.y + c.h / 2
+    box(g, 0.8, 0.86, c.h - 0.1, X0 + 0.42, 0, z, '#f4f1ea', 0.05)
+    box(g, 0.84, 0.06, c.h - 0.04, X0 + 0.42, 0.86, z, '#8a6a45', 0.02)
+    box(g, 0.48, 0.62, 0.5, X0 + 0.36, 0.92, z - 0.35, '#2f3e5c', 0.06)
+    box(g, 0.2, 0.08, 0.16, X0 + 0.66, 1.26, z - 0.35, '#1f2a1c', 0.02)
+    mesh(new CylinderGeometry(0.07, 0.06, 0.13, 12), mat('#ffffff'), g, X0 + 0.66, 0.99, z - 0.35)
+    for (const [dz, color] of [[0.25, '#e63b2e'], [0.5, '#9ad82b'], [0.75, '#ffffff']] as const)
+      mesh(new CylinderGeometry(0.075, 0.065, 0.15, 12), mat(color), g, X0 + 0.48, 0.99, z + dz)
+  }
+
+  // 빔프로젝터: 뒷벽 스크린 + 테이블 위 프로젝터 + 빛줄기
+  {
+    const g = extra('projector')
+    const tx = TABLE.x + TABLE.w / 2
+    box(g, 3.9, 0.12, 0.16, tx, 2.92, Z0 + 0.1, '#4a4f5a', 0.04)
+    box(g, 3.7, 1.75, 0.03, tx, 1.18, Z0 + 0.08, '#ffffff', 0, 'none')
+    // 스크린 속 발표 자료
+    box(g, 3.3, 0.2, 0.01, tx, 2.56, Z0 + 0.1, '#9ad82b', 0, 'none')
+    for (const [dx, h, color] of [[-1.1, 0.5, '#3f8fd6'], [-0.6, 0.8, '#3f8fd6'], [-0.1, 0.65, '#3f8fd6'], [0.4, 1.0, '#e63b2e']] as const)
+      box(g, 0.32, h, 0.01, tx + dx, 1.38, Z0 + 0.1, color, 0, 'none')
+    box(g, 0.7, 0.07, 0.01, tx + 1.2, 2.2, Z0 + 0.1, '#c9cdd3', 0, 'none')
+    box(g, 0.55, 0.07, 0.01, tx + 1.12, 2.0, Z0 + 0.1, '#c9cdd3', 0, 'none')
+    box(g, 0.62, 0.07, 0.01, tx + 1.16, 1.8, Z0 + 0.1, '#c9cdd3', 0, 'none')
+    const pz = TABLE.y + TABLE.h - 0.55
+    box(g, 0.56, 0.22, 0.48, tx, 0.92, pz, '#4a4f5a', 0.06)
+    const lens = mesh(new CylinderGeometry(0.09, 0.09, 0.08, 14), mat('#1f2a1c'), g, tx, 1.03, pz - 0.27)
+    lens.rotation.x = Math.PI / 2
+    const from = new Vector3(tx, 1.03, pz - 0.3)
+    const to = new Vector3(tx, 2.05, Z0 + 0.12)
+    const dir = to.clone().sub(from)
+    const beamMat = new MeshBasicMaterial({ color: '#fff6c2', transparent: true, opacity: 0.16, depthWrite: false })
+    mats.push(beamMat)
+    const beam = mesh(new CylinderGeometry(1.15, 0.07, dir.length(), 4, 1, true), beamMat, g, (from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2, 'none')
+    beam.rotation.set(Math.atan2(dir.z, dir.y), Math.PI / 4, 0, 'XYZ')
+    beam.scale.set(1.55, 1, 0.75)
+  }
+
+  // 책장: 왼쪽 벽, 회의록 바인더가 꽂혀 있다
+  {
+    const g = extra('bookshelf')
+    const b = UNLOCK_SPOTS.bookshelf
+    const z = b.y + b.h / 2
+    // 앞이 트인 칸막이 책장: 뒤판·옆판·지붕
+    box(g, 0.08, 2.1, b.h - 0.1, X0 + 0.06, 0, z, '#8a6a45', 0.02)
+    for (const s of [-1, 1]) box(g, 0.55, 2.1, 0.08, X0 + 0.3, 0, z + s * (b.h / 2 - 0.09), '#8a6a45', 0.02)
+    box(g, 0.6, 0.08, b.h - 0.06, X0 + 0.3, 2.1, z, '#8a6a45', 0.02)
+    const colors = ['#e63b2e', '#3f8fd6', '#9ad82b', '#f2a33a', '#ffffff', '#6c5ce7', '#2bb3a3']
+    for (const [row, y] of [0.12, 0.8, 1.48].entries()) {
+      box(g, 0.5, 0.05, b.h - 0.2, X0 + 0.34, y - 0.05, z, '#6f5233', 0, 'none')
+      for (let i = 0; i < 9; i++) {
+        if ((i + row) % 5 === 4) continue
+        box(g, 0.36, 0.44 + ((i * 7 + row) % 3) * 0.06, 0.15, X0 + 0.38, y, z - 0.75 + i * 0.18, colors[(i + row * 3) % colors.length], 0, 'none')
+      }
+    }
+  }
+
+  // 전구 장식: 뒷벽 위쪽에 늘어진 줄
+  const bulbs: Mesh[] = []
+  {
+    const g = extra('garland')
+    const pts: Vector3[] = []
+    const n = 40
+    for (let i = 0; i <= n; i++) {
+      const x = X0 + 0.3 + (i / n) * (W - 0.6)
+      pts.push(new Vector3(x, 3.1 - 0.22 * Math.abs(Math.sin((i / n) * Math.PI * 5)), Z0 + 0.12))
+    }
+    mesh(new TubeGeometry(new CatmullRomCurve3(pts), 160, 0.012, 4), mat('#3a4636'), g, 0, 0, 0, 'none')
+    const bulbGeo = new SphereGeometry(0.075, 10, 8)
+    geos.push(bulbGeo)
+    const colors = ['#ffd84a', '#e63b2e', '#9ad82b', '#3f8fd6', '#e2619f']
+    for (let i = 2; i < n; i += 2) {
+      const m = new MeshBasicMaterial({ color: colors[(i / 2) % colors.length] })
+      mats.push(m)
+      const bulb = new Mesh(bulbGeo, m)
+      bulb.position.copy(pts[i]).add(new Vector3(0, -0.08, 0.02))
+      g.add(bulb)
+      bulbs.push(bulb)
+    }
+  }
+
+  // 사무실 고양이: 소파 위에서 꾸벅꾸벅
+  let catBody: Mesh | null = null
+  {
+    const g = extra('cat')
+    const cx2 = SOFA.x + SOFA.w - 0.9
+    const cz = SOFA.y + 0.5
+    const fur = '#f2a33a'
+    catBody = mesh(new SphereGeometry(0.3, 16, 12), mat(fur), g, cx2, 0.66, cz)
+    catBody.scale.set(1.25, 0.72, 0.9)
+    mesh(new SphereGeometry(0.17, 14, 10), mat(fur), g, cx2 - 0.3, 0.78, cz + 0.12)
+    for (const s of [-1, 1]) {
+      const ear = mesh(new ConeGeometry(0.06, 0.12, 4), mat('#d9822a'), g, cx2 - 0.3 + s * 0.08, 0.95, cz + 0.12)
+      ear.rotation.z = -s * 0.3
+      mesh(new SphereGeometry(0.018, 6, 4), mat('#1f2a1c'), g, cx2 - 0.3 + s * 0.06, 0.8, cz + 0.27)
+    }
+    const tail = new CatmullRomCurve3([new Vector3(cx2 + 0.3, 0.6, cz), new Vector3(cx2 + 0.42, 0.56, cz + 0.2), new Vector3(cx2 + 0.2, 0.53, cz + 0.32)])
+    mesh(new TubeGeometry(tail, 12, 0.045, 6), mat('#d9822a'), g, 0, 0, 0)
+  }
+
+  // 황금 실전화 트로피
+  {
+    const g = extra('trophy')
+    const t = UNLOCK_SPOTS.trophy
+    const x = t.x + 0.5
+    const z = t.y + 0.5
+    box(g, 0.7, 0.9, 0.7, x, 0, z, '#f4f1ea', 0.05)
+    box(g, 0.5, 0.12, 0.5, x, 0.9, z, '#4a4f5a', 0.03)
+    for (const s of [-1, 1]) {
+      const cup = new Group()
+      mesh(new CylinderGeometry(0.15, 0.1, 0.26, 18), mat(GOLD), cup, 0, 0, 0)
+      cup.position.set(x + s * 0.18, 1.2, z)
+      cup.rotation.z = s * 0.5
+      g.add(cup)
+    }
+    const thread = new CatmullRomCurve3([new Vector3(x - 0.12, 1.14, z), new Vector3(x - 0.04, 1.08, z + 0.06), new Vector3(x + 0.04, 1.12, z - 0.06), new Vector3(x + 0.12, 1.14, z)])
+    mesh(new TubeGeometry(thread, 16, 0.015, 5), mat(GOLD), g, 0, 0, 0, 'none')
+    box(g, 0.36, 0.14, 0.02, x, 0.5, z + 0.36, GOLD, 0, 'none')
+  }
+
+  const setUnlocked = (ids: readonly UnlockId[]) => {
+    for (const [id, g] of extras) g.visible = ids.includes(id)
+    clock.position.x = ids.includes('projector') ? 14.3 : 11
+  }
+
+  // ── 캐릭터: 동글동글한 몸에 직장인 옷과 소품을 입힌다 (앞이 +z) ──
   const bodyGeo = new CapsuleGeometry(0.27, 0.3, 6, 14)
   const headGeo = new SphereGeometry(0.33, 20, 16)
-  const hairGeo = new SphereGeometry(0.355, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)
   const eyeGeo = new SphereGeometry(0.04, 8, 6)
   const legGeo = new CapsuleGeometry(0.085, 0.18, 4, 8)
   const armGeo = new CapsuleGeometry(0.07, 0.2, 4, 8)
-  geos.push(bodyGeo, headGeo, hairGeo, eyeGeo, legGeo, armGeo, cupGeo, rimGeo, leaf)
+  const hairTopGeo = new SphereGeometry(0.355, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)
+  // 얼굴 쪽만 열어 둔 옆·뒷머리 (단발은 턱까지, 긴 머리는 어깨 아래까지)
+  const hairSideGeo = (to: number) => new SphereGeometry(0.36, 20, 8, Math.PI * 0.94, Math.PI * 1.12, Math.PI * 0.3, Math.PI * to)
+  const hairBobGeo = hairSideGeo(0.42)
+  const hairLongGeo = hairSideGeo(0.5)
+  const hairBackGeo = new RoundedBoxGeometry(0.5, 0.5, 0.16, 3, 0.07)
+  const bunGeo = new SphereGeometry(0.15, 14, 10)
+  const flat = (w: number, h: number, d = 0.02) => new BoxGeometry(w, h, d)
+  const tieGeo = flat(0.075, 0.25)
+  const knotGeo = flat(0.09, 0.06, 0.03)
+  const collarGeo = flat(0.13, 0.06, 0.03)
+  const stripGeo = flat(0.13, 0.36)
+  const innerGeo = flat(0.1, 0.42)
+  const buttonGeo = new SphereGeometry(0.022, 8, 6)
+  const hoodGeo = new SphereGeometry(0.2, 14, 10)
+  const pocketGeo = flat(0.26, 0.11, 0.03)
+  const stringGeo = flat(0.02, 0.13)
+  const cardGeo = flat(0.12, 0.15, 0.02)
+  const cardTopGeo = flat(0.12, 0.035, 0.024)
+  const lensGeo = new TorusGeometry(0.075, 0.014, 6, 18)
+  const bridgeGeo = flat(0.1, 0.02, 0.02)
+  geos.push(bodyGeo, headGeo, eyeGeo, legGeo, armGeo, hairTopGeo, hairBobGeo, hairLongGeo, hairBackGeo, bunGeo, tieGeo, knotGeo, collarGeo, stripGeo, innerGeo)
+  geos.push(buttonGeo, hoodGeo, pocketGeo, stringGeo, cardGeo, cardTopGeo, lensGeo, bridgeGeo, cupGeo, rimGeo, leaf)
 
   type Avatar = { root: Group; legs: [Mesh, Mesh]; arms: [Mesh, Mesh]; angle: number }
   const avatars = new Map<string, Avatar>()
-  const part = (geo: BufferGeometry, color: string, parent: Group, x: number, y: number, z: number) => {
+  const part = (geo: BufferGeometry, color: string, parent: Group, x: number, y: number, z: number, rz = 0) => {
     const m = new Mesh(geo, mat(color))
     m.position.set(x, y, z)
+    m.rotation.z = rz
     m.castShadow = true
     parent.add(m)
     return m
   }
-  const addPerson = (id: string, look: { shirt: string; hair: string }) => {
-    if (avatars.has(id)) return
+  const WHITE = '#fbfaf6'
+  const build = (look: Look): Avatar => {
     const root = new Group()
-    const legs: [Mesh, Mesh] = [part(legGeo, '#3a4636', root, -0.13, 0.17, 0), part(legGeo, '#3a4636', root, 0.13, 0.17, 0)]
-    part(bodyGeo, look.shirt, root, 0, 0.66, 0)
-    const arms: [Mesh, Mesh] = [part(armGeo, look.shirt, root, -0.32, 0.66, 0), part(armGeo, look.shirt, root, 0.32, 0.66, 0)]
-    part(headGeo, '#f6d2b0', root, 0, 1.24, 0)
-    const hair = part(hairGeo, look.hair, root, 0, 1.25, -0.02)
-    hair.rotation.x = -0.25
+    const pants = look.outfit === 'suit' ? look.color : '#2b3040'
+    const legs: [Mesh, Mesh] = [part(legGeo, pants, root, -0.13, 0.17, 0), part(legGeo, pants, root, 0.13, 0.17, 0)]
+    part(bodyGeo, look.color, root, 0, 0.66, 0)
+    const arms: [Mesh, Mesh] = [part(armGeo, look.color, root, -0.32, 0.66, 0), part(armGeo, look.color, root, 0.32, 0.66, 0)]
+    const tie = look.color === '#e63b2e' ? '#2f3e5c' : '#e63b2e'
+    const F = 0.268 // 몸 앞면
+
+    if (look.outfit === 'shirt' || look.outfit === 'suit') {
+      if (look.outfit === 'suit') part(stripGeo, WHITE, root, 0, 0.75, F - 0.004)
+      const collar = look.outfit === 'suit' || look.color !== '#f4f1ea' ? WHITE : '#dcd8cc'
+      part(collarGeo, collar, root, -0.07, 0.92, F - 0.03, -0.45)
+      part(collarGeo, collar, root, 0.07, 0.92, F - 0.03, 0.45)
+      part(knotGeo, tie, root, 0, 0.885, F + 0.004)
+      part(tieGeo, tie, root, 0, 0.74, F + 0.008)
+    } else if (look.outfit === 'cardigan') {
+      part(innerGeo, WHITE, root, 0, 0.7, F - 0.004)
+      for (const y of [0.82, 0.7, 0.58]) part(buttonGeo, '#3a2f28', root, 0.075, y, F + 0.004)
+    } else {
+      const hood = part(hoodGeo, look.color, root, 0, 0.99, -0.17)
+      hood.scale.set(1.35, 0.7, 0.9)
+      part(pocketGeo, `#${new Color(look.color).multiplyScalar(0.8).getHexString()}`, root, 0, 0.52, F - 0.012)
+      part(stringGeo, WHITE, root, -0.06, 0.84, F + 0.004)
+      part(stringGeo, WHITE, root, 0.06, 0.84, F + 0.004)
+    }
+
+    if (look.badge) {
+      // 왼쪽 가슴에 단 사원증 (목줄은 넥타이와 겹쳐 지저분해서 클립형으로)
+      const badge = part(cardGeo, WHITE, root, -0.15, 0.7, F - 0.03)
+      badge.rotation.y = -0.5
+      const top = part(cardTopGeo, '#9ad82b', root, -0.15, 0.755, F - 0.026)
+      top.rotation.y = -0.5
+    }
+
+    part(headGeo, look.skin, root, 0, 1.24, 0)
+    part(hairTopGeo, look.hairColor, root, 0, 1.25, -0.02).rotation.x = -0.25
+    if (look.hair === 'bob') part(hairBobGeo, look.hairColor, root, 0, 1.25, -0.01)
+    if (look.hair === 'long') {
+      part(hairLongGeo, look.hairColor, root, 0, 1.25, -0.01)
+      part(hairBackGeo, look.hairColor, root, 0, 0.98, -0.25)
+    }
+    if (look.hair === 'bun') part(bunGeo, look.hairColor, root, 0, 1.62, -0.1)
     part(eyeGeo, '#1f2a1c', root, -0.12, 1.24, 0.31)
     part(eyeGeo, '#1f2a1c', root, 0.12, 1.24, 0.31)
+    if (look.glasses) {
+      part(lensGeo, '#1f2a1c', root, -0.12, 1.24, 0.325)
+      part(lensGeo, '#1f2a1c', root, 0.12, 1.24, 0.325)
+      part(bridgeGeo, '#1f2a1c', root, 0, 1.25, 0.33)
+    }
     scene.add(root)
-    avatars.set(id, { root, legs, arms, angle: 0 })
+    return { root, legs, arms, angle: 0 }
+  }
+  const addPerson = (id: string, look: Look) => {
+    if (!avatars.has(id)) avatars.set(id, build(look))
+  }
+  /** 차림을 바꾼다 (보던 방향은 그대로) */
+  const setLook = (id: string, look: Look) => {
+    const old = avatars.get(id)
+    if (!old) return
+    scene.remove(old.root)
+    const next = build(look)
+    next.angle = old.angle
+    next.root.position.copy(old.root.position)
+    next.root.rotation.y = old.angle
+    avatars.set(id, next)
   }
   const removePerson = (id: string) => {
     const a = avatars.get(id)
@@ -306,6 +529,8 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
   return {
     view,
     addPerson,
+    setLook,
+    setUnlocked,
     removePerson,
     updatePerson,
     setSign(next: Sign) {
@@ -335,6 +560,8 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
     render(time: number, followX: number, followY: number) {
       lamp.visible = sign !== 'none'
       if (sign !== 'none') lampMat.color.set(sign === 'scheduled' ? '#4f8a00' : time % 1000 < 500 ? '#e63b2e' : '#ffb3ac')
+      if (extras.get('garland')?.visible) bulbs.forEach((b, i) => b.scale.setScalar(Math.floor(time / 600 + i) % 3 === 0 ? 0.75 : 1))
+      if (catBody && extras.get('cat')?.visible) catBody.scale.y = 0.72 + Math.sin(time / 700) * 0.03
       placeCamera(followX / TILE, followY / TILE)
       renderer.render(scene, camera)
     },

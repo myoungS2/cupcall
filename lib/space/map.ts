@@ -48,6 +48,21 @@ block(TABLE)
 block(SOFA)
 for (const p of PLANTS) block({ ...p, w: 1, h: 1 })
 
+/** 포인트로 생기는 물건 중 바닥을 차지하는 것들의 자리 */
+export const UNLOCK_SPOTS = {
+  coffee: { x: 1, y: 9, w: 1, h: 2 },
+  bookshelf: { x: 1, y: 4, w: 1, h: 2 },
+  trophy: { x: 20, y: 8, w: 1, h: 1 },
+} as const satisfies Record<string, Rect>
+
+/** 생긴 물건이 있는 칸은 걸어서 지나갈 수 없게 한다 */
+export function setUnlockedSpots(ids: readonly string[]) {
+  for (const [id, r] of Object.entries(UNLOCK_SPOTS)) {
+    const on = ids.includes(id)
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) solid[y * COLS + x] = on
+  }
+}
+
 export const isSolidTile = (tx: number, ty: number) => tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS || solid[ty * COLS + tx]
 
 /** 발 위치(x, y) 기준 몸통 상자가 벽·가구에 닿는지 */
@@ -121,14 +136,4 @@ export function findPath(fromX: number, fromY: number, toX: number, toY: number)
   const path: { x: number; y: number }[] = []
   for (let i = goalI; i !== startI; i = prev[i]) path.push(tileCenter(i % COLS, Math.floor(i / COLS)))
   return path.reverse()
-}
-
-/** 사용자 id 로 캐릭터 색을 정한다 (같은 사람은 늘 같은 색) */
-const SHIRTS = ['#e63b2e', '#3f8fd6', '#6c5ce7', '#f2a33a', '#2bb3a3', '#e2619f', '#4f8a00', '#8d6e63']
-const HAIRS = ['#3b2a20', '#1f2a1c', '#7a4a2a', '#c98a3c', '#4a3f6b', '#8a8f98']
-export function lookOf(id: string) {
-  let h = 2166136261
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619)
-  h >>>= 0
-  return { shirt: SHIRTS[h % SHIRTS.length], hair: HAIRS[(h >>> 8) % HAIRS.length] }
 }
