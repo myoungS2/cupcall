@@ -28,12 +28,19 @@ type Person = {
   look: Look
   lookKey: string
   status: StatusId
+  /** 귓속말 상대 (실전화 실로 이어진다) */
+  whisperTo: string | null
 }
 type PosMsg = { id: string; x: number; y: number; dir: Dir; moving: boolean }
 type ChatMsg = { id: string; nickname: string; text: string }
-type ChatLine = ChatMsg & { key: number; mine: boolean }
+/** whisper: 귓속말이면 상대 이름 (내가 보냈으면 받는 사람, 받았으면 보낸 사람) */
+type ChatLine = ChatMsg & { key: number; mine: boolean; whisper?: string }
 const CHAT_MAX = 120
-type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir; look?: unknown; status?: unknown }
+type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir; look?: unknown; status?: unknown; whisperTo?: unknown }
+/** 귓속말은 받는 사람만 듣는 채널로 보낸다. 다른 사람에게는 두 사람을 잇는 실만 보인다 */
+const whisperTopic = (workspaceId: string, userId: string) => `whisper-${workspaceId}-${userId}`
+const THREAD = '#e63b2e'
+const CUP = '#9ad82b'
 
 const SPEED = 78 // 1초에 움직이는 픽셀
 const KEYS: Record<string, [number, number]> = {
@@ -82,6 +89,18 @@ export function SpaceRoom({
   const [chat, setChat] = useState<ChatLine[]>([])
   const [draft, setDraft] = useState('')
   const sendChatRef = useRef<((text: string) => void) | null>(null)
+  const sendWhisperRef = useRef<((to: string, text: string) => void) | null>(null)
+  const [people, setPeople] = useState<{ id: string; nickname: string }[]>([])
+  const [whisperTo, setWhisperTo] = useState<string | null>(null)
+  const whisperRef = useRef<string | null>(null)
+  const applyWhisperRef = useRef<((to: string | null) => void) | null>(null)
+  // 상대가 나가면 귓속말을 끝낸다
+  const target = whisperTo && people.some((p) => p.id === whisperTo) ? whisperTo : null
+  useEffect(() => {
+    whisperRef.current = target
+    applyWhisperRef.current?.(target)
+  }, [target])
+  const threadsRef = useRef<SVGSVGElement>(null)
   const chatBoxRef = useRef<HTMLDivElement>(null)
   const lobby = useLobby()
   const [localStatus, setLocalStatus] = useState<StatusId>('none')
@@ -133,7 +152,8 @@ export function SpaceRoom({
     const canvas = canvasRef.current
     const labels = labelsRef.current
     const wrap = wrapRef.current
-    if (!canvas || !labels || !wrap) return
+    const threads = threadsRef.current
+    if (!canvas || !labels || !wrap || !threads) return
     let scene: SpaceScene
     try {
       scene = createSpaceScene(canvas)
@@ -158,24 +178,24 @@ export function SpaceRoom({
         break
       }
     }
-    const self: Person = { id: me.id, nickname: me.nickname, ...spawn, tx: spawn.x, ty: spawn.y, dir: 'up', moving: false, look: lookRef.current, lookKey: '', status: statusRef.current }
+    const self: Person = { id: me.id, nickname: me.nickname, ...spawn, tx: spawn.x, ty: spawn.y, dir: 'up', moving: false, look: lookRef.current, lookKey: '', status: statusRef.current, whisperTo: whisperRef.current }
     scene.addPerson(self.id, self.look)
     const others = new Map<string, Person>()
     const labelEls = new Map<string, HTMLSpanElement>()
     // 말풍선: 말한 사람 머리 위에 잠깐 떠 있다
     const bubbles = new Map<string, { el: HTMLSpanElement; timer: ReturnType<typeof setTimeout> }>()
-    const say = (id: string, text: string) => {
+    const say = (id: string, text: string, whisper = false) => {
       bubbles.get(id)?.el.remove()
       const b = bubbles.get(id)
       if (b) clearTimeout(b.timer)
       const el = document.createElement('span')
-      el.textContent = text
-      el.className = 'absolute max-w-48 -translate-x-1/2 -translate-y-full rounded-2xl border-2 border-ink bg-white px-2 py-1 text-xs leading-4 break-words text-ink shadow-px-sm'
+      el.textContent = whisper ? `🤫 ${text}` : text
+      el.className = `absolute max-w-48 -translate-x-1/2 -translate-y-full rounded-2xl border-2 px-2 py-1 text-xs leading-4 break-words text-ink shadow-px-sm ${whisper ? 'border-dashed border-thread bg-[#fff1f0]' : 'border-ink bg-white'}`
       labels.appendChild(el)
       bubbles.set(id, { el, timer: setTimeout(() => (el.remove(), bubbles.delete(id)), 6000) })
     }
     let lineKey = 0
-    const addLine = (m: ChatMsg, mine: boolean) => setChat((c) => [...c.slice(-29), { ...m, key: ++lineKey, mine }])
+    const addLine = (m: ChatMsg, mine: boolean, whisper?: string) => setChat((c) => [...c.slice(-29), { ...m, key: ++lineKey, mine, whisper }])
     const held = new Set<string>()
     const names = () => [self, ...others.values()].map((p) => withStatus(p.nickname, p.status))
     let path: { x: number; y: number }[] = []
@@ -185,7 +205,40 @@ export function SpaceRoom({
     const supabase = createClient()
     const channel = supabase.channel(`space-${workspaceId}`, { config: { broadcast: { self: false }, presence: { key: me.id } } })
     let joined = false
-    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir, look: self.look, status: self.status })
+    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir, look: self.look, status: self.status, whisperTo: self.whisperTo })
+    // 내게 오는 귓속말만 듣는 채널. 보낼 때는 상대 채널에 REST 로 한 번 보낸다(구독하지 않음)
+    const inbox = supabase.channel(whisperTopic(workspaceId, me.id), { config: { broadcast: { self: false } } })
+    const outboxes = new Map<string, ReturnType<typeof supabase.channel>>()
+    applyWhisperRef.current = (to) => {
+      if (self.whisperTo === to) return
+      self.whisperTo = to
+      if (joined) channel.track(meta())
+    }
+    sendWhisperRef.current = (to, raw) => {
+      const text = raw.trim().slice(0, CHAT_MAX)
+      const other = others.get(to)
+      if (!text || !other) return
+      let out = outboxes.get(to)
+      if (!out) {
+        out = supabase.channel(whisperTopic(workspaceId, to))
+        outboxes.set(to, out)
+      }
+      const msg: ChatMsg = { id: me.id, nickname: me.nickname, text }
+      say(me.id, text, true)
+      addLine(msg, true, other.nickname)
+      out.httpSend('whisper', msg).catch(() => addLine({ id: me.id, nickname: '안내', text: `${other.nickname}님에게 귓속말을 전하지 못했어요.` }, false))
+    }
+    inbox
+      .on('broadcast', { event: 'whisper' }, ({ payload }) => {
+        const m = payload as ChatMsg
+        const from = m && others.get(m.id)
+        // 같은 방에 있는 사람이 보낸 것만 받는다
+        if (!from || typeof m.text !== 'string') return
+        const text = m.text.slice(0, CHAT_MAX)
+        say(m.id, text, true)
+        addLine({ id: m.id, nickname: from.nickname, text }, false, from.nickname)
+      })
+      .subscribe()
     // 꾸미기에서 차림을 바꾸면 내 캐릭터와 다른 사람 화면에 바로 반영한다
     applyLookRef.current = (next) => {
       self.look = next
@@ -215,8 +268,10 @@ export function SpaceRoom({
           const m = state[id][0]
           const lookKey = JSON.stringify(m.look ?? null)
           const known = others.get(id)
+          const wt = typeof m.whisperTo === 'string' ? m.whisperTo : null
           if (known) {
             known.status = toStatus(m.status)
+            known.whisperTo = wt
             if (known.lookKey !== lookKey) {
               known.look = toLook(m.look, id)
               known.lookKey = lookKey
@@ -224,7 +279,7 @@ export function SpaceRoom({
             }
             continue
           }
-          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, look: toLook(m.look, id), lookKey, status: toStatus(m.status) }
+          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, look: toLook(m.look, id), lookKey, status: toStatus(m.status), whisperTo: wt }
           others.set(id, o)
           scene.addPerson(id, o.look)
         }
@@ -236,6 +291,7 @@ export function SpaceRoom({
           labelEls.delete(id)
         }
         setHere(names())
+        setPeople([...others.values()].map((o) => ({ id: o.id, nickname: o.nickname })))
       })
       .on('broadcast', { event: 'pos' }, ({ payload }) => {
         const p = payload as PosMsg
@@ -380,6 +436,64 @@ export function SpaceRoom({
       }
     }
 
+    // 실전화: 귓속말 중인 두 사람 손 사이에 빨간 실과 종이컵. 방 안 모두에게 보인다(내용은 안 보임)
+    const SVG = 'http://www.w3.org/2000/svg'
+    const strings = new Map<string, { path: SVGPathElement; cups: SVGPathElement[] }>()
+    const cupPath = (x: number, y: number, flip: number) => {
+      const w = 7
+      return `M${x - w * flip},${y - 6} L${x + w * flip},${y - 6} L${x + 4.5 * flip},${y + 6} L${x - 4.5 * flip},${y + 6} Z`
+    }
+    const drawThreads = (people: Person[]) => {
+      const byId = new Map(people.map((p) => [p.id, p]))
+      const seen = new Set<string>()
+      for (const p of people) {
+        const q = p.whisperTo ? byId.get(p.whisperTo) : undefined
+        if (!q) continue
+        const key = [p.id, q.id].sort().join(':')
+        if (seen.has(key)) continue
+        seen.add(key)
+        let s = strings.get(key)
+        if (!s) {
+          const path = document.createElementNS(SVG, 'path')
+          path.setAttribute('fill', 'none')
+          path.setAttribute('stroke', THREAD)
+          path.setAttribute('stroke-width', '2.5')
+          path.setAttribute('stroke-linecap', 'round')
+          const cups = [0, 1].map(() => {
+            const c = document.createElementNS(SVG, 'path')
+            c.setAttribute('fill', CUP)
+            c.setAttribute('stroke', '#2b2b2b')
+            c.setAttribute('stroke-width', '1.5')
+            c.setAttribute('stroke-linejoin', 'round')
+            return c
+          })
+          threads.append(path, ...cups)
+          s = { path, cups }
+          strings.set(key, s)
+        }
+        const w = wrap.clientWidth
+        const h = wrap.clientHeight
+        const a = scene.project(p.x / TILE, 1.2, p.y / TILE)
+        const b = scene.project(q.x / TILE, 1.2, q.y / TILE)
+        const ax = a.u * w
+        const ay = a.v * h
+        const bx = b.u * w
+        const by = b.v * h
+        // 살짝 처진 실. 가까우면 더 처진다
+        const dist = Math.hypot(bx - ax, by - ay)
+        const sag = Math.max(8, 40 - dist * 0.08) + Math.sin(performance.now() / 500) * 2
+        s.path.setAttribute('d', `M${ax},${ay} Q${(ax + bx) / 2},${(ay + by) / 2 + sag} ${bx},${by}`)
+        s.cups[0].setAttribute('d', cupPath(ax, ay, 1))
+        s.cups[1].setAttribute('d', cupPath(bx, by, 1))
+      }
+      for (const [key, s] of strings) {
+        if (seen.has(key)) continue
+        s.path.remove()
+        s.cups.forEach((c) => c.remove())
+        strings.delete(key)
+      }
+    }
+
     let raf = 0
     let last = performance.now()
     const frame = (now: number) => {
@@ -448,6 +562,7 @@ export function SpaceRoom({
       for (const p of people) scene.updatePerson(p.id, { ...p, seated: !p.moving && zoneAt(p.x, p.y)?.kind === 'seat' }, now, dt)
       scene.setSign(signRef.current)
       scene.render(now, self.x, self.y)
+      drawThreads(people)
       for (const p of people) placeLabel(p, p === self)
       const tag = tagRef.current
       if (tag) {
@@ -475,10 +590,15 @@ export function SpaceRoom({
       canvas.removeEventListener('pointercancel', onPointerCancel)
       canvas.removeEventListener('wheel', onWheel)
       supabase.removeChannel(channel)
+      supabase.removeChannel(inbox)
+      for (const out of outboxes.values()) supabase.removeChannel(out)
       labels.replaceChildren()
+      threads.replaceChildren()
       sceneRef.current = null
       applyLookRef.current = null
       sendChatRef.current = null
+      sendWhisperRef.current = null
+      applyWhisperRef.current = null
       applyStatusRef.current = null
       for (const b of bubbles.values()) clearTimeout(b.timer)
       scene.dispose()
@@ -506,6 +626,7 @@ export function SpaceRoom({
           className="block size-full cursor-pointer touch-none"
           aria-label="가상 회의실. 방향키나 클릭으로 캐릭터를 움직이고, 끌어서 방을 돌려 봐요."
         />
+        <svg ref={threadsRef} className="pointer-events-none absolute inset-0 size-full" aria-hidden />
         <div ref={labelsRef} className="pointer-events-none absolute inset-0" aria-hidden />
         {unsupported && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-ink-soft">이 브라우저에서는 3D 화면을 그릴 수 없어요. 회의 탭에서 바로 회의에 들어갈 수 있어요.</p>
@@ -595,29 +716,51 @@ export function SpaceRoom({
       <section className="px-card mt-3 p-3" aria-label="로비 채팅">
         <div ref={chatBoxRef} className="max-h-36 space-y-1 overflow-y-auto text-sm" aria-live="polite">
           {chat.length === 0 ? (
-            <p className="text-xs text-ink-soft">여기서 한 말은 같이 있는 사람 머리 위에 말풍선으로 떠요. 저장되지 않고, 지금 방에 있는 사람만 봐요.</p>
+            <p className="text-xs text-ink-soft">
+              여기서 한 말은 같이 있는 사람 머리 위에 말풍선으로 떠요. 저장되지 않고, 지금 방에 있는 사람만 봐요. 귓속말 상대를 고르면 두 사람이 실전화로 이어지고, 그 사람만 내용을 봐요.
+            </p>
           ) : (
-            chat.map((l) => (
-              <p key={l.key}>
-                <b className={l.mine ? 'text-thread' : ''}>{l.nickname}</b> <span className="break-words">{l.text}</span>
-              </p>
-            ))
+            chat.map((l) =>
+              l.whisper ? (
+                <p key={l.key} className="rounded-lg bg-[#fff1f0] px-1.5 text-thread">
+                  <b>🤫 {l.mine ? `${l.whisper}님에게` : `${l.whisper}님의 귓속말`}</b> <span className="break-words text-ink">{l.text}</span>
+                </p>
+              ) : (
+                <p key={l.key}>
+                  <b className={l.mine ? 'text-thread' : ''}>{l.nickname}</b> <span className="break-words">{l.text}</span>
+                </p>
+              ),
+            )
           )}
         </div>
         <form
           className="mt-2 flex gap-2"
           onSubmit={(e) => {
             e.preventDefault()
-            sendChatRef.current?.(draft)
+            if (target) sendWhisperRef.current?.(target, draft)
+            else sendChatRef.current?.(draft)
             setDraft('')
           }}
         >
+          <select
+            className={`px-input w-auto max-w-32 shrink-0 ${target ? 'border-thread text-thread' : ''}`}
+            value={target ?? ''}
+            onChange={(e) => setWhisperTo(e.target.value || null)}
+            aria-label="말할 상대"
+          >
+            <option value="">모두에게</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                🤫 {p.nickname}
+              </option>
+            ))}
+          </select>
           <input
             className="px-input flex-1"
             value={draft}
             maxLength={CHAT_MAX}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="한마디 하기…"
+            placeholder={target ? `${people.find((p) => p.id === target)?.nickname}님에게만 귓속말…` : '한마디 하기…'}
             aria-label="채팅 입력"
           />
           <button className="px-btn px-btn-primary" disabled={!draft.trim()}>
