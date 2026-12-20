@@ -4,6 +4,7 @@ import { WorkspaceSwitcher } from '@/components/workspace/WorkspaceSwitcher'
 import { TimezoneNudge } from '@/components/workspace/TimezoneNudge'
 import { getWorkspaceContext } from '@/lib/workspace'
 import { getMyProfile } from '@/lib/supabase/server'
+import { LobbyProvider } from '@/components/space/Lobby'
 
 export default async function WorkspaceLayout({ children, params }: LayoutProps<'/w/[workspaceId]'>) {
   const { workspaceId } = await params
@@ -23,7 +24,11 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
       </AppHeader>
       <WorkspaceNav workspaceId={workspaceId} />
       {me && <TimezoneNudge profileTz={me.timezone} />}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        <LobbyProvider workspaceId={workspaceId} me={{ id: user.id, nickname: me?.nickname ?? '팀원' }}>
+          {children}
+        </LobbyProvider>
+      </main>
     </>
   )
 }

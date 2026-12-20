@@ -8,6 +8,8 @@ import { SEATS, SPAWN, TABLE, TILE, collides, findPath, setUnlockedSpots, zoneAt
 import { toLook, type Look } from '@/lib/space/look'
 import { LookPicker } from './LookPicker'
 import { TeamProgress } from './TeamProgress'
+import { CallButton, useLobby } from './Lobby'
+import { STATUSES, toStatus, withStatus, type StatusId } from '@/lib/space/status'
 import { unlockedAt, type UnlockId } from '@/lib/space/unlocks'
 import { createSpaceScene, type SpaceScene } from './scene'
 
@@ -24,9 +26,13 @@ type Person = {
   moving: boolean
   look: Look
   lookKey: string
+  status: StatusId
 }
 type PosMsg = { id: string; x: number; y: number; dir: Dir; moving: boolean }
-type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir; look?: unknown }
+type ChatMsg = { id: string; nickname: string; text: string }
+type ChatLine = ChatMsg & { key: number; mine: boolean }
+const CHAT_MAX = 120
+type PresenceMeta = { nickname: string; x: number; y: number; dir: Dir; look?: unknown; status?: unknown }
 
 const SPEED = 78 // 1초에 움직이는 픽셀
 const KEYS: Record<string, [number, number]> = {
@@ -72,6 +78,29 @@ export function SpaceRoom({
   const applyLookRef = useRef<((look: Look) => void) | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saveNote, setSaveNote] = useState('')
+  const [chat, setChat] = useState<ChatLine[]>([])
+  const [draft, setDraft] = useState('')
+  const sendChatRef = useRef<((text: string) => void) | null>(null)
+  const chatBoxRef = useRef<HTMLDivElement>(null)
+  const lobby = useLobby()
+  const [localStatus, setLocalStatus] = useState<StatusId>('none')
+  const status = lobby?.status ?? localStatus
+  const setStatus = lobby?.setStatus ?? setLocalStatus
+  const statusRef = useRef(status)
+  const applyStatusRef = useRef<((s: StatusId) => void) | null>(null)
+  useEffect(() => {
+    statusRef.current = status
+    applyStatusRef.current?.(status)
+  }, [status])
+  const setInSpace = lobby?.setInSpace
+  useEffect(() => {
+    setInSpace?.(true)
+    return () => setInSpace?.(false)
+  }, [setInSpace])
+  useEffect(() => {
+    const box = chatBoxRef.current
+    if (box) box.scrollTop = box.scrollHeight
+  }, [chat])
   const [zone, setZone] = useState<ZoneKind | null>(null)
   const [here, setHere] = useState<string[]>([me.nickname])
   const [online, setOnline] = useState(false)
@@ -119,11 +148,35 @@ export function SpaceRoom({
     resize.observe(wrap)
     scene.setSize(wrap.clientWidth, wrap.clientHeight)
 
-    const self: Person = { id: me.id, nickname: me.nickname, ...SPAWN, tx: SPAWN.x, ty: SPAWN.y, dir: 'up', moving: false, look: lookRef.current, lookKey: '' }
+    // 같이 들어와도 겹치지 않게 문 앞 발판 근처에 흩어져서 선다
+    const spawn = { ...SPAWN }
+    for (let i = 0; i < 8; i++) {
+      const x = SPAWN.x + Math.round((Math.random() - 0.5) * 64)
+      if (!collides(x, SPAWN.y)) {
+        spawn.x = x
+        break
+      }
+    }
+    const self: Person = { id: me.id, nickname: me.nickname, ...spawn, tx: spawn.x, ty: spawn.y, dir: 'up', moving: false, look: lookRef.current, lookKey: '', status: statusRef.current }
     scene.addPerson(self.id, self.look)
     const others = new Map<string, Person>()
     const labelEls = new Map<string, HTMLSpanElement>()
+    // 말풍선: 말한 사람 머리 위에 잠깐 떠 있다
+    const bubbles = new Map<string, { el: HTMLSpanElement; timer: ReturnType<typeof setTimeout> }>()
+    const say = (id: string, text: string) => {
+      bubbles.get(id)?.el.remove()
+      const b = bubbles.get(id)
+      if (b) clearTimeout(b.timer)
+      const el = document.createElement('span')
+      el.textContent = text
+      el.className = 'absolute max-w-48 -translate-x-1/2 -translate-y-full rounded-2xl border-2 border-ink bg-white px-2 py-1 text-xs leading-4 break-words text-ink shadow-px-sm'
+      labels.appendChild(el)
+      bubbles.set(id, { el, timer: setTimeout(() => (el.remove(), bubbles.delete(id)), 6000) })
+    }
+    let lineKey = 0
+    const addLine = (m: ChatMsg, mine: boolean) => setChat((c) => [...c.slice(-29), { ...m, key: ++lineKey, mine }])
     const held = new Set<string>()
+    const names = () => [self, ...others.values()].map((p) => withStatus(p.nickname, p.status))
     let path: { x: number; y: number }[] = []
     let currentZone: ZoneKind | null = null
 
@@ -131,12 +184,26 @@ export function SpaceRoom({
     const supabase = createClient()
     const channel = supabase.channel(`space-${workspaceId}`, { config: { broadcast: { self: false }, presence: { key: me.id } } })
     let joined = false
-    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir, look: self.look })
+    const meta = (): PresenceMeta => ({ nickname: me.nickname, x: Math.round(self.x), y: Math.round(self.y), dir: self.dir, look: self.look, status: self.status })
     // 꾸미기에서 차림을 바꾸면 내 캐릭터와 다른 사람 화면에 바로 반영한다
     applyLookRef.current = (next) => {
       self.look = next
       scene.setLook(self.id, next)
       if (joined) channel.track(meta())
+    }
+    applyStatusRef.current = (next) => {
+      if (self.status === next) return
+      self.status = next
+      if (joined) channel.track(meta())
+      setHere(names())
+    }
+    sendChatRef.current = (raw) => {
+      const text = raw.trim().slice(0, CHAT_MAX)
+      if (!text) return
+      const msg: ChatMsg = { id: me.id, nickname: me.nickname, text }
+      if (joined) channel.send({ type: 'broadcast', event: 'chat', payload: msg })
+      say(me.id, text)
+      addLine(msg, true)
     }
     channel
       .on('presence', { event: 'sync' }, () => {
@@ -148,6 +215,7 @@ export function SpaceRoom({
           const lookKey = JSON.stringify(m.look ?? null)
           const known = others.get(id)
           if (known) {
+            known.status = toStatus(m.status)
             if (known.lookKey !== lookKey) {
               known.look = toLook(m.look, id)
               known.lookKey = lookKey
@@ -155,7 +223,7 @@ export function SpaceRoom({
             }
             continue
           }
-          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, look: toLook(m.look, id), lookKey }
+          const o: Person = { id, nickname: m.nickname, x: m.x, y: m.y, tx: m.x, ty: m.y, dir: m.dir, moving: false, look: toLook(m.look, id), lookKey, status: toStatus(m.status) }
           others.set(id, o)
           scene.addPerson(id, o.look)
         }
@@ -166,7 +234,7 @@ export function SpaceRoom({
           labelEls.get(id)?.remove()
           labelEls.delete(id)
         }
-        setHere([me.nickname, ...[...others.values()].map((o) => o.nickname)])
+        setHere(names())
       })
       .on('broadcast', { event: 'pos' }, ({ payload }) => {
         const p = payload as PosMsg
@@ -176,6 +244,14 @@ export function SpaceRoom({
         o.ty = p.y
         o.dir = p.dir
         o.moving = p.moving
+      })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        const m = payload as ChatMsg
+        if (!m || typeof m.text !== 'string' || m.id === me.id) return
+        const text = m.text.slice(0, CHAT_MAX)
+        const nickname = others.get(m.id)?.nickname ?? String(m.nickname ?? '').slice(0, 30)
+        if (others.has(m.id)) say(m.id, text)
+        addLine({ id: m.id, nickname, text }, false)
       })
       .subscribe((status) => {
         joined = status === 'SUBSCRIBED'
@@ -279,9 +355,16 @@ export function SpaceRoom({
         labels.appendChild(el)
         labelEls.set(p.id, el)
       }
+      const text = withStatus(p.nickname, p.status)
+      if (el.textContent !== text) el.textContent = text
       const at = scene.project(p.x / TILE, 1.75, p.y / TILE)
       el.style.left = `${at.u * 100}%`
       el.style.top = `${at.v * 100}%`
+      const bubble = bubbles.get(p.id)?.el
+      if (bubble) {
+        bubble.style.left = `${at.u * 100}%`
+        bubble.style.top = `calc(${at.v * 100}% - 22px)`
+      }
     }
 
     let raf = 0
@@ -380,6 +463,9 @@ export function SpaceRoom({
       labels.replaceChildren()
       sceneRef.current = null
       applyLookRef.current = null
+      sendChatRef.current = null
+      applyStatusRef.current = null
+      for (const b of bubbles.values()) clearTimeout(b.timer)
       scene.dispose()
     }
   }, [workspaceId, me.id, me.nickname, router])
@@ -472,7 +558,55 @@ export function SpaceRoom({
           <span className={`mr-1 inline-block size-2 rounded-full ${online ? 'bg-cup-deep' : 'bg-line'}`} aria-hidden />
           지금 여기 {here.length}명 · {here.join(', ')}
         </span>
+        {lobby && <CallButton call={lobby.call} />}
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="내 상태">
+        <span className="mr-1 text-xs font-bold text-ink-soft">내 상태</span>
+        {STATUSES.map((st) => (
+          <button
+            key={st.id}
+            aria-pressed={status === st.id}
+            onClick={() => setStatus(st.id)}
+            title={st.id === 'focus' ? '집중 중에는 부르기 알림을 받지 않아요' : undefined}
+            className={`rounded-full border px-2.5 py-1 text-xs font-bold ${status === st.id ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink-soft'}`}
+          >
+            {st.emoji} {st.label}
+          </button>
+        ))}
+      </div>
+      <section className="px-card mt-3 p-3" aria-label="로비 채팅">
+        <div ref={chatBoxRef} className="max-h-36 space-y-1 overflow-y-auto text-sm" aria-live="polite">
+          {chat.length === 0 ? (
+            <p className="text-xs text-ink-soft">여기서 한 말은 같이 있는 사람 머리 위에 말풍선으로 떠요. 저장되지 않고, 지금 방에 있는 사람만 봐요.</p>
+          ) : (
+            chat.map((l) => (
+              <p key={l.key}>
+                <b className={l.mine ? 'text-thread' : ''}>{l.nickname}</b> <span className="break-words">{l.text}</span>
+              </p>
+            ))
+          )}
+        </div>
+        <form
+          className="mt-2 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            sendChatRef.current?.(draft)
+            setDraft('')
+          }}
+        >
+          <input
+            className="px-input flex-1"
+            value={draft}
+            maxLength={CHAT_MAX}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="한마디 하기…"
+            aria-label="채팅 입력"
+          />
+          <button className="px-btn px-btn-primary" disabled={!draft.trim()}>
+            보내기
+          </button>
+        </form>
+      </section>
       <TeamProgress workspaceId={workspaceId} points={points} />
       <LookPicker look={look} onChange={changeLook} note={saveNote} />
     </div>
