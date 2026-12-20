@@ -25,7 +25,7 @@
      - Resend 에 발송 도메인(예: `myoung.world`)을 추가하고, 안내하는 DKIM·SPF·DMARC 레코드를 DNS(Cloudflare)에 넣어 Verified 상태로 만든다.
      - Resend > API keys 에서 Sending access 키를 만든다.
      - Supabase > Authentication > Emails > SMTP Settings: 켜고, 보내는 주소 `no-reply@myoung.world`, 이름 `컵콜`, host `smtp.resend.com`, port `465`, user `resend`, password 에 Resend 키.
-   - **메일 템플릿**: Emails > Templates 의 "Magic link or OTP" 와 "Confirm sign up" 에 `supabase/templates/magic-link.html` 본문(맨 위 주석 두 줄 제외)을 붙여 넣고, 제목은 `[컵콜] 로그인 링크와 코드를 보내드려요`. 메일에 버튼과 6자리 코드(`{{ .Token }}`)가 함께 가서, 링크가 다른 브라우저로 열려도 코드로 로그인할 수 있다.
+   - **메일 템플릿**: Emails > Templates 의 "Magic link or OTP" 와 "Confirm sign up" 에 `supabase/templates/magic-link.html` 본문(맨 위 주석 두 줄 제외)을 붙여 넣고, 제목은 `[컵콜] 로그인 링크와 코드를 보내드려요`. 메일에 버튼과 숫자 코드(`{{ .Token }}`)가 함께 가서, 링크가 다른 브라우저로 열려도 코드로 로그인할 수 있다.
 5. **영상 회의 (LiveKit Cloud)** — https://cloud.livekit.io 에서 프로젝트를 만들고 Settings > API keys 에서 **Create key**. Secret 은 만들 때 한 번만 보이므로 그때 바로 `.env.local` 의 `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` 에 넣는다.
    - 혼자 여러 명 통화를 시험하려면 개발 모드에서 `/dev/guest?ws=<공간id>&m=<회의id>` 를 다른 브라우저로 열면 "손님"으로 들어간다 (배포 환경에서는 404).
 6. **회의록 (3단계)** — `openssl rand -base64 32` 로 만든 값을 `SECRETS_KEY` 로 `.env.local`·`.dev.vars`·Cloudflare Secrets 에 넣는다. 사용자가 등록하는 Anthropic API 키를 이 키로 암호화한다. 키를 바꾸면 이미 등록된 API 키는 풀리지 않으니 다시 등록해야 한다.

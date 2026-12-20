@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState, useSyncExternalStore } from 'react'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { FormError } from '@/components/ui/FormError'
+import { DateTimePicker } from '@/components/ui/DateTimePicker'
 import { MemberTimes } from '@/components/workspace/MemberTimes'
 import { StatusTag } from '@/components/workspace/StatusTag'
 import { dateToZonedLocal, tzCity, zonedLocalToDate } from '@/lib/time'
@@ -35,6 +36,12 @@ export function NewMeetingForm({
     },
     () => '',
   )
+  // 지난 날짜를 막는 기준이 되는 오늘 (내 시간대)
+  const today = useSyncExternalStore(
+    () => () => {},
+    () => dateToZonedLocal(new Date(), myTz).slice(0, 10),
+    () => '',
+  )
   const [local, setLocal] = useState<string | null>(null)
   const value = local ?? defaultLocal
   const at = useMemo(() => {
@@ -56,19 +63,12 @@ export function NewMeetingForm({
         </div>
         <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
           <div>
-            <label htmlFor="when" className="px-label">
-              일시 · {tzCity(myTz)} 기준
-            </label>
-            <input
-              id="when"
-              name="scheduled_local"
-              type="datetime-local"
-              required
-              step={300}
-              className="px-input"
-              value={value}
-              onChange={(e) => setLocal(e.target.value)}
-            />
+            <p className="px-label">일시 · {tzCity(myTz)} 기준</p>
+            {value && today ? (
+              <DateTimePicker name="scheduled_local" value={value} today={today} onChange={setLocal} />
+            ) : (
+              <div className="h-80 rounded-2xl border border-line bg-mist" />
+            )}
           </div>
           <div>
             <label htmlFor="duration" className="px-label">

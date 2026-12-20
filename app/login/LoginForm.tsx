@@ -85,7 +85,7 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
   return (
     <div className="mt-6 space-y-5">
       <div className="rounded-xl border border-line bg-leaf/30 p-3 text-sm">
-        <b>{email}</b> 로 메일을 보냈어요. 메일의 버튼을 누르거나, 메일에 적힌 6자리 코드를 아래에 입력하세요.
+        <b>{email}</b> 로 메일을 보냈어요. 메일의 버튼을 누르거나, 메일에 적힌 숫자 코드를 아래에 입력하세요.
       </div>
       <form onSubmit={verifyCode} className="space-y-3">
         <div>
@@ -98,8 +98,8 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
             autoComplete="one-time-code"
             pattern="[0-9]{6,10}"
             required
-            className="px-input text-center text-xl font-semibold tracking-[0.4em]"
-            placeholder="000000"
+            className="px-input text-center text-xl font-semibold tracking-[0.3em] placeholder:text-base placeholder:font-normal placeholder:tracking-normal"
+            placeholder="메일의 숫자 코드"
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
           />
